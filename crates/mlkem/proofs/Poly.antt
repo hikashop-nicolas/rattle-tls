@@ -1,0 +1,222 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- The lists of the polynomial specification: lengths, bounds and places.
+from RattleGenerated.Prelude use ThisTarget
+mod Poly ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    ◌⊎◌, ◌≢◌, Bool, true, false, cond, eqb, leb, ltb, inl, inr, List, ℕ, [], Option, Some, None, refl, length, take, drop,
+    ◌&&◌, ◌<◌, ◌∷◌, ◌≡◌, ◌/◌, ◌-◌, ◌+◌, ◌*◌, ◌%◌, ◌^◌, ◌++◌, ◌≤◌
+from std.Path use ap, ap₂, sym, ◌∙◌
+from std.List use append_assoc, append-nil
+from native.List use get_or, set, replicate, length-append, length-drop, ext_get_or
+pub from native.List use length-take_of_le as length-take
+from Rattle.rattle_tls_mlkem.specs use Q, under, each, both, blockwise, products, qadd, qmul, base0, base1
+
+-- Lists of numbers below n.
+pub under-nil : (n : ℕ) → under n [] ≡ true
+unfolding Rattle.rattle_tls_mlkem.specs.under
+under-nil n = refl
+
+pub under-cons : (n x : ℕ) (r : List ℕ) → under n (x ∷ r) ≡ (leb (suc x) n && under n r)
+unfolding Rattle.rattle_tls_mlkem.specs.under
+under-cons n x r = refl
+
+pub under-head : (n x : ℕ) (r : List ℕ) → under n (x ∷ r) ≡ true → (x < n) × (under n r ≡ true)
+under-head n x r h = grind (h, under-cons n x r)
+
+pub under-more : (n x : ℕ) (r : List ℕ) → x < n → under n r ≡ true → under n (x ∷ r) ≡ true
+under-more n x r h t = grind (h, t, under-cons n x r)
+
+pub under-append : (n : ℕ) (xs ys : List ℕ) → under n xs ≡ true → under n ys ≡ true → under n (xs ++ ys) ≡ true
+under-append n [] ys h t = t
+under-append n (x ∷ r) ys h t = let p = under-head n x r h in under-more n x (r ++ ys) p.0 (under-append n r ys p.1 t)
+
+pub under-take : (n k : ℕ) (xs : List ℕ) → under n xs ≡ true → under n (take k xs) ≡ true
+under-take n zero xs h = under-nil n
+under-take n (suc k) [] h = under-nil n
+under-take n (suc k) (x ∷ r) h = let p = under-head n x r h in under-more n x (take k r) p.0 (under-take n k r p.1)
+
+pub under-drop : (n k : ℕ) (xs : List ℕ) → under n xs ≡ true → under n (drop k xs) ≡ true
+under-drop n zero xs h = h
+under-drop n (suc k) [] h = under-nil n
+under-drop n (suc k) (x ∷ r) h = let p = under-head n x r h in under-drop n k r p.1
+
+pub each-nil : (f : ℕ → ℕ) → each f [] ≡ []
+unfolding Rattle.rattle_tls_mlkem.specs.each
+each-nil f = refl
+
+pub each-cons : (f : ℕ → ℕ) (x : ℕ) (r : List ℕ) → each f (x ∷ r) ≡ f x ∷ each f r
+unfolding Rattle.rattle_tls_mlkem.specs.each
+each-cons f x r = refl
+
+pub under-each : (n : ℕ) (f : ℕ → ℕ) (h : (x : ℕ) → f x < n) (xs : List ℕ) → under n (each f xs) ≡ true
+under-each n f h [] = ap (under n) (each-nil f) ∙ under-nil n
+under-each n f h (x ∷ r) = ap (under n) (each-cons f x r) ∙ under-more n (f x) (each f r) (h x) (under-each n f h r)
+
+pub length-each : (f : ℕ → ℕ) (xs : List ℕ) → length (each f xs) ≡ length xs
+length-each f [] = grind (each-nil f)
+length-each f (x ∷ r) = grind (each-cons f x r, length-each f r)
+
+pub both-cons : (f : ℕ → ℕ → ℕ) (a b : ℕ) (ra rb : List ℕ) → both f (a ∷ ra) (b ∷ rb) ≡ f a b ∷ both f ra rb
+unfolding Rattle.rattle_tls_mlkem.specs.both
+both-cons f a b ra rb = refl
+
+pub both-left : (f : ℕ → ℕ → ℕ) (ys : List ℕ) → both f [] ys ≡ []
+unfolding Rattle.rattle_tls_mlkem.specs.both
+both-left f ys = refl
+
+pub both-right : (f : ℕ → ℕ → ℕ) (xs : List ℕ) → both f xs [] ≡ []
+unfolding Rattle.rattle_tls_mlkem.specs.both
+both-right f [] = refl
+both-right f (x ∷ r) = refl
+
+pub under-both : (f : ℕ → ℕ → ℕ) (h : (a b : ℕ) → f a b < Q) (xs ys : List ℕ) → under Q (both f xs ys) ≡ true
+under-both f h [] ys = ap (under Q) (both-left f ys) ∙ under-nil Q
+under-both f h (x ∷ r) [] = ap (under Q) (both-right f (x ∷ r)) ∙ under-nil Q
+under-both f h (x ∷ r) (y ∷ s) = ap (under Q) (both-cons f x y r s) ∙ under-more Q (f x y) (both f r s) (h x y) (under-both f h r s)
+
+pub length-both : (f : ℕ → ℕ → ℕ) (xs ys : List ℕ) → length xs ≡ length ys → length (both f xs ys) ≡ length xs
+length-both f [] ys h = grind (both-left f ys)
+length-both f (x ∷ r) [] h = grind (h)
+length-both f (x ∷ r) (y ∷ s) h = grind (both-cons f x y r s, length-both f r s (grind (h)))
+
+pub blockwise-nil : (f g : ℕ → ℕ → ℕ → ℕ) (n : ℕ) (xs : List ℕ) → blockwise f g n [] xs ≡ []
+unfolding Rattle.rattle_tls_mlkem.specs.blockwise
+blockwise-nil f g n xs = refl
+
+pub blockwise-cons : (f g : ℕ → ℕ → ℕ → ℕ) (n z : ℕ) (zs xs : List ℕ)
+    → blockwise f g n (z ∷ zs) xs ≡ both (f z) (take n xs) (take n (drop n xs))
+        ++ (both (g z) (take n xs) (take n (drop n xs)) ++ blockwise f g n zs (drop n (drop n xs)))
+unfolding Rattle.rattle_tls_mlkem.specs.blockwise
+blockwise-cons f g n z zs xs = refl
+
+-- Algorithm 12 with one product already reduced.
+pub inner-mod : (a b y : ℕ) → (a + (b % Q) * y) % Q ≡ (a + b * y) % Q
+inner-mod a b y = grind
+
+-- Algorithm 11.
+pub products-nil : (xs ys : List ℕ) → products [] xs ys ≡ []
+unfolding Rattle.rattle_tls_mlkem.specs.products
+products-nil xs ys = refl
+
+pub products-cons : (y a0 a1 b0 b1 : ℕ) (ys ra rb : List ℕ)
+    → products (y ∷ ys) (a0 ∷ a1 ∷ ra) (b0 ∷ b1 ∷ rb) ≡ base0 a0 a1 b0 b1 y ∷ base1 a0 a1 b0 b1 ∷ products ys ra rb
+unfolding Rattle.rattle_tls_mlkem.specs.products
+products-cons y a0 a1 b0 b1 ys ra rb = refl
+
+pub products-left : (zs xs ys : List ℕ) → length xs < 2 → products zs xs ys ≡ []
+unfolding Rattle.rattle_tls_mlkem.specs.products
+products-left [] xs ys h = refl
+products-left (z ∷ r) [] ys h = refl
+products-left (z ∷ r) (a ∷ []) ys h = refl
+products-left (z ∷ r) (a ∷ b ∷ t) ys h = grind (h)
+
+pub products-right : (zs xs ys : List ℕ) → length ys < 2 → products zs xs ys ≡ []
+unfolding Rattle.rattle_tls_mlkem.specs.products
+products-right [] xs ys h = refl
+products-right (z ∷ r) [] ys h = refl
+products-right (z ∷ r) (a ∷ []) ys h = refl
+products-right (z ∷ r) (a ∷ b ∷ t) [] h = refl
+products-right (z ∷ r) (a ∷ b ∷ t) (c ∷ []) h = refl
+products-right (z ∷ r) (a ∷ b ∷ t) (c ∷ d ∷ u) h = grind (h)
+
+-- Algorithm 11 gives 256 numbers below q.
+pub length-products : (zs xs ys : List ℕ) → length xs ≡ 2 * length zs → length ys ≡ 2 * length zs → length (products zs xs ys) ≡ 2 * length zs
+length-products [] xs ys h g = ap length (products-nil xs ys)
+length-products (z ∷ r) [] ys h g = grind (h)
+length-products (z ∷ r) (a ∷ []) ys h g = grind (h)
+length-products (z ∷ r) (a ∷ b ∷ t) [] h g = grind (g)
+length-products (z ∷ r) (a ∷ b ∷ t) (c ∷ []) h g = grind (g)
+length-products (z ∷ r) (a ∷ b ∷ t) (c ∷ d ∷ u) h g = grind (products-cons z a b c d r t u, length-products r t u (grind (h)) (grind (g)))
+
+pub under-products : (zs xs ys : List ℕ) → length xs ≡ 2 * length zs → length ys ≡ 2 * length zs → under Q (products zs xs ys) ≡ true
+under-products [] xs ys h g = ap (under Q) (products-nil xs ys) ∙ under-nil Q
+under-products (z ∷ r) [] ys h g = grind (h)
+under-products (z ∷ r) (a ∷ []) ys h g = grind (h)
+under-products (z ∷ r) (a ∷ b ∷ t) [] h g = grind (g)
+under-products (z ∷ r) (a ∷ b ∷ t) (c ∷ []) h g = grind (g)
+under-products (z ∷ r) (a ∷ b ∷ t) (c ∷ d ∷ u) h g =
+    let i = under-products r t u (grind (h)) (grind (g)) in
+    ap (under Q) (products-cons z a b c d r t u) ∙ under-more Q (base0 a b c d z) (base1 a b c d ∷ products r t u) grind (under-more Q (base1 a b c d) (products r t u) grind i)
+
+pub add-lt : (a b : ℕ) → qadd a b < Q
+add-lt a b = grind
+
+-- What one place of a list holds.
+pub under-at : (n : ℕ) (xs : List ℕ) (i : ℕ) → under n xs ≡ true → i < length xs → get_or xs i 0 < n
+under-at n [] i h l = grind (l)
+under-at n (x ∷ r) zero h l = (under-head n x r h).0
+under-at n (x ∷ r) (suc i) h l = under-at n r i (under-head n x r h).1 (grind (l))
+
+pub under-from : (n : ℕ) (xs : List ℕ) → ((i : ℕ) → i < length xs → get_or xs i 0 < n) → under n xs ≡ true
+under-from n [] h = under-nil n
+under-from n (x ∷ r) h = under-more n x r (h 0 grind) (under-from n r (λ i l. h (suc i) (grind (l))))
+
+pub under-set : (n i v : ℕ) (xs : List ℕ) → under n xs ≡ true → v < n → under n (set xs i v) ≡ true
+under-set n i v [] h l = grind (h)
+under-set n zero v (x ∷ r) h l = under-more n v r l (under-head n x r h).1
+under-set n (suc i) v (x ∷ r) h l = under-more n x (set r i v) (under-head n x r h).0 (under-set n i v r (under-head n x r h).1 l)
+
+pub under-zeros : (n : ℕ) → under 3329 (replicate n 0) ≡ true
+unfolding native.List.replicate
+under-zeros zero = under-nil 3329
+under-zeros (suc n) = under-more 3329 0 (replicate n 0) omega (under-zeros n)
+
+pub each-at : (f : ℕ → ℕ) (xs : List ℕ) (i : ℕ) → i < length xs → get_or (each f xs) i 0 ≡ f (get_or xs i 0)
+each-at f [] i l = grind (l)
+each-at f (x ∷ r) zero l = grind (each-cons f x r)
+each-at f (x ∷ r) (suc i) l = grind (each-cons f x r, each-at f r i (grind (l)))
+
+pub both-at : (f : ℕ → ℕ → ℕ) (xs ys : List ℕ) (i : ℕ) → i < length xs → i < length ys → get_or (both f xs ys) i 0 ≡ f (get_or xs i 0) (get_or ys i 0)
+both-at f [] ys i l m = grind (l)
+both-at f (x ∷ r) [] i l m = grind (m)
+both-at f (x ∷ r) (y ∷ s) zero l m = grind (both-cons f x y r s)
+both-at f (x ∷ r) (y ∷ s) (suc i) l m = grind (both-cons f x y r s, both-at f r s i (grind (l)) (grind (m)))
+
+pub under-blockwise : (f g : ℕ → ℕ → ℕ → ℕ) → ((z a b : ℕ) → f z a b < Q) → ((z a b : ℕ) → g z a b < Q)
+    → (n : ℕ) (zs xs : List ℕ) → under Q (blockwise f g n zs xs) ≡ true
+under-blockwise f g hf hg n [] xs = ap (under Q) (blockwise-nil f g n xs) ∙ under-nil Q
+under-blockwise f g hf hg n (z ∷ zs) xs =
+    let A = take n xs in
+    let B = take n (drop n xs) in
+    let r = blockwise f g n zs (drop n (drop n xs)) in
+    ap (under Q) (blockwise-cons f g n z zs xs)
+      ∙ under-append Q (both (f z) A B) (both (g z) A B ++ r) (under-both (f z) (hf z) A B)
+          (under-append Q (both (g z) A B) r (under-both (g z) (hg z) A B) (under-blockwise f g hf hg n zs (drop n (drop n xs))))
+
+pub length-blockwise : (f g : ℕ → ℕ → ℕ → ℕ) (n : ℕ) (zs xs : List ℕ) → length xs ≡ 2 * (n * length zs) → length (blockwise f g n zs xs) ≡ length xs
+length-blockwise f g n [] xs h = grind (blockwise-nil f g n xs, h)
+length-blockwise f g n (z ∷ zs) xs h =
+    let m : length xs ≡ 2 * n + 2 * (n * length zs) = grind (h) in
+    let l1 = length-drop n xs in
+    let l2 = length-drop n (drop n xs) in
+    let ta = length-take n xs (grind (m)) in
+    let tb = length-take n (drop n xs) (grind (m, l1)) in
+    let e = ta ∙ sym tb in
+    let i = length-blockwise f g n zs (drop n (drop n xs)) (grind (m, l1, l2)) in
+    grind (blockwise-cons f g n z zs xs, length-both (f z) (take n xs) (take n (drop n xs)) e,
+      length-both (g z) (take n xs) (take n (drop n xs)) e, i, m, l1, l2, ta, tb, length-append)
+
+pub products-at : (zs xs ys : List ℕ) (i : ℕ) → length xs ≡ 2 * length zs → length ys ≡ 2 * length zs → i < length zs
+    → (get_or (products zs xs ys) (2 * i) 0 ≡ base0 (get_or xs (2 * i) 0) (get_or xs (2 * i + 1) 0) (get_or ys (2 * i) 0) (get_or ys (2 * i + 1) 0) (get_or zs i 0))
+      × (get_or (products zs xs ys) (2 * i + 1) 0 ≡ base1 (get_or xs (2 * i) 0) (get_or xs (2 * i + 1) 0) (get_or ys (2 * i) 0) (get_or ys (2 * i + 1) 0))
+products-at [] xs ys i h g l = grind (l)
+products-at (z ∷ r) [] ys i h g l = grind (h)
+products-at (z ∷ r) (a ∷ []) ys i h g l = grind (h)
+products-at (z ∷ r) (a ∷ b ∷ t) [] i h g l = grind (g)
+products-at (z ∷ r) (a ∷ b ∷ t) (c ∷ []) i h g l = grind (g)
+products-at (z ∷ r) (a ∷ b ∷ t) (c ∷ d ∷ u) zero h g l = (grind (products-cons z a b c d r t u), grind (products-cons z a b c d r t u))
+products-at (z ∷ r) (a ∷ b ∷ t) (c ∷ d ∷ u) (suc i) h g l =
+    let p = products-at r t u i (grind (h)) (grind (g)) (grind (l)) in
+    let e : 2 * suc i ≡ suc (suc (2 * i)) = omega in
+    let f : 2 * suc i + 1 ≡ suc (suc (2 * i + 1)) = omega in
+    (grind (products-cons z a b c d r t u, p.0, e, f), grind (products-cons z a b c d r t u, p.1, e, f))
+
+-- Two lists with the same 2 n places.
+pub by-pairs : (n : ℕ) (xs ys : List ℕ) → length xs ≡ 2 * n → length ys ≡ 2 * n
+    → ((i : ℕ) → i < n → (get_or xs (2 * i) 0 ≡ get_or ys (2 * i) 0) × (get_or xs (2 * i + 1) 0 ≡ get_or ys (2 * i + 1) 0)) → xs ≡ ys
+by-pairs n xs ys h g e = ext_get_or 0 xs ys (h ∙ sym g) (λ j l.
+    let m : j / 2 < n = omega (l, h) in
+    let cases : (j ≡ 2 * (j / 2)) ⊎ (j ≡ 2 * (j / 2) + 1) = omega in
+    elim cases [ inl a ↦ ap (λ i. get_or xs i 0) a ∙ (e (j / 2) m).0 ∙ ap (λ i. get_or ys i 0) (sym a)
+      | inr a ↦ ap (λ i. get_or xs i 0) a ∙ (e (j / 2) m).1 ∙ ap (λ i. get_or ys i 0) (sym a) ])

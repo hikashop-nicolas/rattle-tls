@@ -4,6 +4,10 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
 pub mod Keccak
+pub mod Vectors
+pub mod Words
+pub mod Poly
+pub mod Bits
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 from Prim.Native.Nat use ℕ, zero, suc
 from std.Path use ◌∙◌, ap, subst, sym

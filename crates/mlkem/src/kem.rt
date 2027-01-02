@@ -42,7 +42,9 @@ const ZETAS_MUL: [u16; 128] = [
     1722, 1607, 1212, 2117, 1874, 1455, 1029, 2300, 2110, 1219, 2935, 394, 885, 2444, 2154, 1175,
 ];
 
-fn add_q(a: u16, b: u16) -> u16 {
+fn add_q(a: u16, b: u16) -> u16
+    ensures { a < specs.Q → b < specs.Q → result ≡ specs.qadd a b }
+{
     let s = (a as u32).wrapping_add(b as u32);
     let d = s.wrapping_sub(Q);
     let borrow = d >> 31;
@@ -50,14 +52,18 @@ fn add_q(a: u16, b: u16) -> u16 {
     (((d & (!mask)) | (s & mask)) & 0xffff) as u16
 }
 
-fn sub_q(a: u16, b: u16) -> u16 {
+fn sub_q(a: u16, b: u16) -> u16
+    ensures { a < specs.Q → b < specs.Q → result ≡ specs.qsub a b }
+{
     let d = (a as u32).wrapping_sub(b as u32);
     let borrow = d >> 31;
     let mask = 0u32.wrapping_sub(borrow);
     (d.wrapping_add(Q & mask) & 0xffff) as u16
 }
 
-fn mul_q(a: u16, b: u16) -> u16 {
+fn mul_q(a: u16, b: u16) -> u16
+    ensures { a < specs.Q → b < specs.Q → result ≡ specs.qmul a b }
+{
     let p = (a as u32).wrapping_mul(b as u32);
     let qhat = ((((p as u64).wrapping_mul(5039u64)) >> 24) & 0xffff_ffff) as u32;
     let mut r = p.wrapping_sub(qhat.wrapping_mul(Q));
@@ -101,7 +107,9 @@ fn mlkem_ct_eq_slice(a: &[u8], b: &[u8]) -> u8 {
 }
 
 #[partial]
-fn ntt(a: &mut [u16; 256]) {
+fn ntt(a: &mut [u16; 256])
+    ensures { specs.under specs.Q a.old ≡ true → (a.new ≡ specs.ntt a.old) × (specs.under specs.Q a.new ≡ true) }
+{
     let mut k: usize = 1;
     let mut len: usize = 128;
     while len >= 2 {
@@ -128,7 +136,9 @@ fn ntt(a: &mut [u16; 256]) {
 }
 
 #[partial]
-fn inv_ntt(a: &mut [u16; 256]) {
+fn inv_ntt(a: &mut [u16; 256])
+    ensures { specs.under specs.Q a.old ≡ true → (a.new ≡ specs.inv_ntt a.old) × (specs.under specs.Q a.new ≡ true) }
+{
     let mut k: usize = 127;
     let mut len: usize = 2;
     while len <= 128 {
@@ -160,7 +170,12 @@ fn inv_ntt(a: &mut [u16; 256]) {
 }
 
 #[partial]
-fn poly_mul_acc(acc: &mut [u16; 256], a: &[u16; 256], b: &[u16; 256]) {
+fn poly_mul_acc(acc: &mut [u16; 256], a: &[u16; 256], b: &[u16; 256])
+    ensures {
+        specs.under specs.Q acc.old ≡ true → specs.under specs.Q a.now ≡ true → specs.under specs.Q b.now ≡ true
+        → (acc.new ≡ specs.both specs.qadd acc.old (specs.mul_ntts a.now b.now)) × (specs.under specs.Q acc.new ≡ true)
+    }
+{
     let mut i: usize = 0;
     while i < 128 {
         let g = ZETAS_MUL[i];
@@ -176,8 +191,14 @@ fn poly_mul_acc(acc: &mut [u16; 256], a: &[u16; 256], b: &[u16; 256]) {
     }
 }
 
+/// FIPS 203 Algorithm 7 on 840 bytes of SHAKE128, and how many coefficients it found (fewer than 256 with odds near 2^-261).
 #[partial]
-fn sample_ntt(rho: &[u8; 32], j: u8, i: u8) -> [u16; 256] {
+fn sample_ntt(rho: &[u8; 32], j: u8, i: u8) -> ([u16; 256], usize)
+    ensures {
+        (take result.1 result.0 ≡ specs.picked 256 (specs.draws (specs.shake128 (rho.now ++ (j ∷ i ∷ [])) 840)))
+        × (result.1 ≤ 256) × (specs.under specs.Q result.0 ≡ true)
+    }
+{
     let mut seed = [0u8; 34];
     seed[..32].copy_from_slice(rho);
     seed[32] = j;
@@ -193,11 +214,13 @@ fn sample_ntt(rho: &[u8; 32], j: u8, i: u8) -> [u16; 256] {
         if d1 < (Q as u16) { out[n] = d1; n = n.saturating_add(1); }
         if d2 < (Q as u16) && n < 256 { out[n] = d2; n = n.saturating_add(1); }
     }
-    out
+    (out, n)
 }
 
 #[partial]
-fn sample_cbd2(sigma: &[u8; 32], nonce: u8) -> [u16; 256] {
+fn sample_cbd2(sigma: &[u8; 32], nonce: u8) -> [u16; 256]
+    ensures { (result ≡ specs.noise sigma.now nonce) × (specs.under specs.Q result ≡ true) }
+{
     let mut seed = [0u8; 33];
     seed[..32].copy_from_slice(sigma);
     seed[32] = nonce;
@@ -232,7 +255,12 @@ fn encode_12(p: &[u16; 256], out: &mut Vec<u8>)
 }
 
 #[partial]
-fn decode_12_checked(src: &[u8], off: usize, check_mod: bool) -> Option<[u16; 256]> {
+fn decode_12_checked(src: &[u8], off: usize, check_mod: bool) -> Option<[u16; 256]>
+    ensures {
+        check_mod ≡ true → off + 384 ≤ length src.now
+        → result ≡ cond (specs.under specs.Q (specs.byte_decode 12 (take 384 (drop off src.now)))) (Some (specs.byte_decode 12 (take 384 (drop off src.now)))) None
+    }
+{
     if off.saturating_add(384) > src.len() { return None; }
     let mut out = [0u16; 256];
     let mut i: usize = 0;
@@ -249,7 +277,9 @@ fn decode_12_checked(src: &[u8], off: usize, check_mod: bool) -> Option<[u16; 25
     Some(out)
 }
 
-fn compress_u16(x: u16, d: u32) -> u16 {
+fn compress_u16(x: u16, d: u32) -> u16
+    ensures { x < specs.Q → (d ≡ 10 ⊎ d ≡ 4) → result ≡ specs.compress_q d x }
+{
     if d == 0 || d > 15 { return 0; }
     let num = ((x as u64) << d).wrapping_add(1664u64);
     let q = (num.wrapping_mul(1290167u64)) >> 32;
@@ -267,6 +297,7 @@ fn decompress_u16(y: u16, d: u32) -> u16 {
 #[partial]
 fn encode_d10(p: &[u16; 256], out: &mut Vec<u8>)
     ensures { length out.new ≡ length out.old + 320 }
+    ensures { specs.under specs.Q p.now ≡ true → out.new ≡ out.old ++ specs.byte_encode 10 (specs.each (specs.compress_q 10) p.now) }
 {
     let mut i: usize = 0;
     while i < 253 {
@@ -305,6 +336,7 @@ fn decode_d10(src: &[u8], off: usize) -> [u16; 256] {
 #[partial]
 fn encode_d4(p: &[u16; 256], out: &mut Vec<u8>)
     ensures { length out.new ≡ length out.old + 128 }
+    ensures { specs.under specs.Q p.now ≡ true → out.new ≡ out.old ++ specs.byte_encode 4 (specs.each (specs.compress_q 4) p.now) }
 {
     let mut i: usize = 0;
     while i < 255 {
@@ -333,7 +365,7 @@ fn decode_d4(src: &[u8], off: usize) -> [u16; 256] {
 
 #[partial]
 fn kpke_encrypt(ek: &[u8], m: &[u8; 32], r: &[u8; 32]) -> Option<Vec<u8>>
-    ensures { (length ek.now ≢ 1184 → result ≡ None) × ((ct : _) → result ≡ Some ct → length ct ≡ 1088) }
+    ensures { result ≡ specs.encrypt_key ek.now m.now r.now }
 {
     if ek.len() != MLKEM768_EK_LEN { return None; }
     let t0 = decode_12_checked(ek, 0, true)?;
@@ -350,9 +382,12 @@ fn kpke_encrypt(ek: &[u8], m: &[u8; 32], r: &[u8; 32]) -> Option<Vec<u8>>
     let mut i: u8 = 0;
     while i < 3 {
         let mut acc = [0u16; 256];
-        let a0 = sample_ntt(&rho, i, 0); poly_mul_acc(&mut acc, &a0, &y0);
-        let a1 = sample_ntt(&rho, i, 1); poly_mul_acc(&mut acc, &a1, &y1);
-        let a2 = sample_ntt(&rho, i, 2); poly_mul_acc(&mut acc, &a2, &y2);
+        let (a0, n0) = sample_ntt(&rho, i, 0); if n0 != 256 { return None; }
+        poly_mul_acc(&mut acc, &a0, &y0);
+        let (a1, n1) = sample_ntt(&rho, i, 1); if n1 != 256 { return None; }
+        poly_mul_acc(&mut acc, &a1, &y1);
+        let (a2, n2) = sample_ntt(&rho, i, 2); if n2 != 256 { return None; }
+        poly_mul_acc(&mut acc, &a2, &y2);
         inv_ntt(&mut acc);
         let e1 = sample_cbd2(r, 3 + i);
         let mut idx: usize = 0;
@@ -405,9 +440,9 @@ pub fn mlkem768_keygen(d: &[u8; 32], z: &[u8; 32]) -> (Vec<u8>, Vec<u8>)
     while i < 3 {
         let mut ei = sample_cbd2(&sigma, 3 + i);
         ntt(&mut ei);
-        let a0 = sample_ntt(&rho, 0, i); poly_mul_acc(&mut ei, &a0, &s0);
-        let a1 = sample_ntt(&rho, 1, i); poly_mul_acc(&mut ei, &a1, &s1);
-        let a2 = sample_ntt(&rho, 2, i); poly_mul_acc(&mut ei, &a2, &s2);
+        let (a0, _) = sample_ntt(&rho, 0, i); poly_mul_acc(&mut ei, &a0, &s0);
+        let (a1, _) = sample_ntt(&rho, 1, i); poly_mul_acc(&mut ei, &a1, &s1);
+        let (a2, _) = sample_ntt(&rho, 2, i); poly_mul_acc(&mut ei, &a2, &s2);
         encode_12(&ei, &mut ek);
         i += 1;
     }
@@ -428,10 +463,7 @@ pub fn mlkem768_keygen(d: &[u8; 32], z: &[u8; 32]) -> (Vec<u8>, Vec<u8>)
 /// Validates FIPS 203 §7.2 modulus check (`all ek coefficients < 3329`).
 #[partial]
 pub fn mlkem768_encaps(ek: &[u8], m: &[u8; 32]) -> Option<([u8; 32], Vec<u8>)>
-    ensures exact {
-        (length ek.now ≢ 1184 → result ≡ None)
-        × ((k : _) → (ct : _) → result ≡ Some (k, ct) → (length ek.now ≡ 1184) × (length ct ≡ 1088) × (k ≡ take 32 (specs.sha3_512 (m.now ++ specs.sha3_256 ek.now))))
-    }
+    ensures exact { result ≡ specs.encaps ek.now m.now }
 {
     if ek.len() != MLKEM768_EK_LEN { return None; }
     let h = sha3_256(ek);

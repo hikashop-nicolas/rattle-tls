@@ -1,0 +1,319 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Bits, bytes and numbers: Algorithms 3 to 6 on whole groups, and the check of 7.2.
+from RattleGenerated.Prelude use ThisTarget
+mod Bits ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    ◌⊎◌, ◌≢◌, Bool, true, false, cond, eqb, leb, ltb, inl, inr, List, ℕ, [], Option, Some, None, refl, length, take, drop,
+    ◌&&◌, ◌<◌, ◌∷◌, ◌≡◌, ◌/◌, ◌-◌, ◌+◌, ◌*◌, ◌%◌, ◌^◌, ◌++◌, ◌≤◌
+from std.Path use ap, ap₂, sym, ◌∙◌
+from std.List use append_assoc, append-nil
+from native.List use length-append, length-drop
+from native.Nat use div-div-eq-div-mul, mod-add-div
+from Rattle.rattle_tls_mlkem.specs use
+    Q, under, each, bits, number, all_bits, numbers, compress_q, decompress_q, byte_encode, byte_decode, byte_decode12, key_part, key_ok
+from Rattle.rattle_tls_mlkem.crate.proofs.Poly use
+    under-nil, under-head, under-more, under-append, under-take, under-drop, under-each, each-nil, each-cons, length-each, length-take
+
+pub bits-zero : (a : ℕ) → bits 0 a ≡ []
+unfolding Rattle.rattle_tls_mlkem.specs.bits
+bits-zero a = refl
+
+pub bits-suc : (n a : ℕ) → bits (suc n) a ≡ (a % 2) ∷ bits n (a / 2)
+unfolding Rattle.rattle_tls_mlkem.specs.bits
+bits-suc n a = refl
+
+pub number-nil : number [] ≡ 0
+unfolding Rattle.rattle_tls_mlkem.specs.number
+number-nil = refl
+
+pub number-cons : (b : ℕ) (r : List ℕ) → number (b ∷ r) ≡ b + 2 * number r
+unfolding Rattle.rattle_tls_mlkem.specs.number
+number-cons b r = refl
+
+pub all-cons : (d x : ℕ) (r : List ℕ) → all_bits d (x ∷ r) ≡ bits d x ++ all_bits d r
+unfolding Rattle.rattle_tls_mlkem.specs.all_bits
+all-cons d x r = refl
+
+pub numbers-zero : (d : ℕ) (b : List ℕ) → numbers d 0 b ≡ []
+unfolding Rattle.rattle_tls_mlkem.specs.numbers
+numbers-zero d b = refl
+
+pub numbers-suc : (d n : ℕ) (b : List ℕ) → numbers d (suc n) b ≡ number (take d b) ∷ numbers d n (drop d b)
+unfolding Rattle.rattle_tls_mlkem.specs.numbers
+numbers-suc d n b = refl
+
+pub suc-in : (m n : ℕ) → suc (m + n) ≡ suc m + n
+suc-in m n = grind
+
+pub half-div : (a m : ℕ) → a / 2 / m ≡ a / (2 * m)
+half-div a m = div-div-eq-div-mul a 2 m
+
+pub half-mod : (a m : ℕ) → a % (2 * m) ≡ a % 2 + 2 * (a / 2 % m)
+half-mod a m =
+    let q = a / 2 / m in
+    let h1 : a % (2 * m) + 2 * m * q ≡ a = ap (λ v. a % (2 * m) + 2 * m * v) (half-div a m) ∙ mod-add-div a (2 * m) in
+    let h2 : a / 2 % m + m * q ≡ a / 2 = mod-add-div (a / 2) m in
+    grind (h1, h2)
+
+-- The bits of a number below 2^m, then those of another one, are the bits of one number.
+pub bits-join : (m n a y : ℕ) → a < 2 ^ m → bits m a ++ bits n y ≡ bits (m + n) (a + 2 ^ m * y)
+bits-join zero n a y h = grind (bits-zero a, h)
+bits-join (suc m) n a y h =
+    let z = 2 ^ m * y in
+    let w : 2 ^ suc m * y ≡ 2 * z = grind in
+    let h2 : a / 2 < 2 ^ m = grind (h) in
+    let p : (a + 2 * z) % 2 ≡ a % 2 = omega in
+    let q : (a + 2 * z) / 2 ≡ a / 2 + z = omega in
+    ap (λ l. l ++ bits n y) (bits-suc m a) ∙ ap (λ l. (a % 2) ∷ l) (bits-join m n (a / 2) y h2)
+      ∙ ap (λ v. v ∷ bits (m + n) (a / 2 + z)) (sym p) ∙ ap (λ v. ((a + 2 * z) % 2) ∷ bits (m + n) v) (sym q)
+      ∙ sym (bits-suc (m + n) (a + 2 * z)) ∙ ap (λ v. bits v (a + 2 * z)) (suc-in m n) ∙ ap (λ v. bits (suc m + n) (a + v)) (sym w)
+
+-- d bits taken off the front make the number again.
+pub front : (d n a : ℕ) (r : List ℕ) → number (take d (bits (d + n) a ++ r)) ≡ a % 2 ^ d
+front zero n a r = grind (number-nil)
+front (suc d) n a r =
+    let i = front d n (a / 2) r in
+    let m = 2 ^ d in
+    let e : a % (2 * m) ≡ a % 2 + 2 * (a / 2 % m) = half-mod a m in
+    grind (bits-suc (d + n) a, suc-in d n, number-cons (a % 2) (take d (bits (d + n) (a / 2) ++ r)), i, e)
+
+pub behind : (d n a : ℕ) (r : List ℕ) → drop d (bits (d + n) a ++ r) ≡ bits n (a / 2 ^ d) ++ r
+behind zero n a r = grind
+behind (suc d) n a r =
+    let i = behind d n (a / 2) r in
+    let e : a / 2 / 2 ^ d ≡ a / 2 ^ suc d = half-div a (2 ^ d) ∙ grind in
+    grind (bits-suc (d + n) a, suc-in d n, i, e)
+
+-- One number of d bits off the front of a longer one.
+pub one-off : (d c n a : ℕ) (r : List ℕ) → numbers d (suc c) (bits (d + n) a ++ r) ≡ (a % 2 ^ d) ∷ numbers d c (bits n (a / 2 ^ d) ++ r)
+one-off d c n a r = numbers-suc d c (bits (d + n) a ++ r) ∙ ap (λ v. v ∷ numbers d c (drop d (bits (d + n) a ++ r))) (front d n a r)
+    ∙ ap (λ l. (a % 2 ^ d) ∷ numbers d c l) (behind d n a r)
+
+-- Whole groups, as the bits of one number.
+pub join4 : (a b c d : ℕ) (r : List ℕ) → a < 1024 → b < 1024 → c < 1024 → d < 1024
+    → all_bits 10 (a ∷ b ∷ c ∷ d ∷ r) ≡ bits 40 (a + 1024 * (b + 1024 * (c + 1024 * d))) ++ all_bits 10 r
+join4 a b c d r ha hb hc hd =
+    let j1 = bits-join 10 10 c d hc in
+    let j2 = bits-join 10 20 b (c + 1024 * d) hb in
+    let j3 = bits-join 10 30 a (b + 1024 * (c + 1024 * d)) ha in
+    grind (all-cons, append_assoc, j1, j2, j3)
+
+pub join2 : (a b : ℕ) (r : List ℕ) → a < 16 → all_bits 4 (a ∷ b ∷ r) ≡ bits 8 (a + 16 * b) ++ all_bits 4 r
+join2 a b r ha = grind (all-cons, append_assoc, bits-join 4 4 a b ha)
+
+pub join3 : (a b c : ℕ) (r : List ℕ) → a < 256 → b < 256 → all_bits 8 (a ∷ b ∷ c ∷ r) ≡ bits 24 (a + 256 * (b + 256 * c)) ++ all_bits 8 r
+join3 a b c r ha hb = grind (all-cons, append_assoc, bits-join 8 8 b c hb, bits-join 8 16 a (b + 256 * c) ha)
+
+pub no-bits : (a : ℕ) (r : List ℕ) → bits 0 a ++ r ≡ r
+no-bits a r = grind (bits-zero a)
+
+pub five : (n w : ℕ) (r : List ℕ) → numbers 8 (suc (suc (suc (suc (suc n))))) (bits 40 w ++ r)
+    ≡ (w % 256) ∷ (w / 256 % 256) ∷ (w / 65536 % 256) ∷ (w / 16777216 % 256) ∷ (w / 4294967296 % 256) ∷ numbers 8 n r
+five n w r =
+    let w1 = w / 256 in
+    let w2 = w1 / 256 in
+    let w3 = w2 / 256 in
+    let w4 = w3 / 256 in
+    let e2 : w2 ≡ w / 65536 = omega in
+    let e3 : w3 ≡ w / 16777216 = omega in
+    let e4 : w4 ≡ w / 4294967296 = omega in
+    let o1 = one-off 8 (suc (suc (suc (suc n)))) 32 w r in
+    let o2 = one-off 8 (suc (suc (suc n))) 24 w1 r in
+    let o3 = one-off 8 (suc (suc n)) 16 w2 r in
+    let o4 = one-off 8 (suc n) 8 w3 r in
+    let o5 = one-off 8 n 0 w4 r in
+    grind (o1, o2, o3, o4, o5, e2, e3, e4, no-bits (w4 / 256) r)
+
+pub pair12 : (n w : ℕ) (r : List ℕ) → numbers 12 (suc (suc n)) (bits 24 w ++ r) ≡ (w % 4096) ∷ (w / 4096 % 4096) ∷ numbers 12 n r
+pair12 n w r = grind (one-off 12 (suc n) 12 w r, one-off 12 n 0 (w / 4096) r, no-bits (w / 4096 / 4096) r)
+
+pub eight : (n a : ℕ) (r : List ℕ) → numbers 1 (suc (suc (suc (suc (suc (suc (suc (suc n)))))))) (bits 8 a ++ r)
+    ≡ (a % 2) ∷ (a / 2 % 2) ∷ (a / 4 % 2) ∷ (a / 8 % 2) ∷ (a / 16 % 2) ∷ (a / 32 % 2) ∷ (a / 64 % 2) ∷ (a / 128 % 2) ∷ numbers 1 n r
+eight n a r =
+    let a1 = a / 2 in
+    let a2 = a1 / 2 in
+    let a3 = a2 / 2 in
+    let a4 = a3 / 2 in
+    let a5 = a4 / 2 in
+    let a6 = a5 / 2 in
+    let a7 = a6 / 2 in
+    let e2 : a2 ≡ a / 4 = omega in
+    let e3 : a3 ≡ a / 8 = omega in
+    let e4 : a4 ≡ a / 16 = omega in
+    let e5 : a5 ≡ a / 32 = omega in
+    let e6 : a6 ≡ a / 64 = omega in
+    let e7 : a7 ≡ a / 128 = omega in
+    let o1 = one-off 1 (suc (suc (suc (suc (suc (suc (suc n))))))) 7 a r in
+    let o2 = one-off 1 (suc (suc (suc (suc (suc (suc n)))))) 6 a1 r in
+    let o3 = one-off 1 (suc (suc (suc (suc (suc n))))) 5 a2 r in
+    let o4 = one-off 1 (suc (suc (suc (suc n)))) 4 a3 r in
+    let o5 = one-off 1 (suc (suc (suc n))) 3 a4 r in
+    let o6 = one-off 1 (suc (suc n)) 2 a5 r in
+    let o7 = one-off 1 (suc n) 1 a6 r in
+    let o8 = one-off 1 n 0 a7 r in
+    grind (o1, o2, o3, o4, o5, o6, o7, o8, e2, e3, e4, e5, e6, e7, no-bits (a7 / 2) r)
+
+pub compress-lt : (x : ℕ) → (compress_q 10 x < 1024) × (compress_q 4 x < 16)
+compress-lt x = (grind, grind)
+
+-- A bit becomes 0 or 1665.
+pub half-q : (a : ℕ) → decompress_q 1 (a % 2) ≡ a % 2 * 1665
+half-q a = grind
+
+-- Numbers of d bits: how many, and how large.
+pub length-numbers : (d n : ℕ) (b : List ℕ) → length (numbers d n b) ≡ n
+length-numbers d zero b = ap length (numbers-zero d b)
+length-numbers d (suc n) b = ap length (numbers-suc d n b) ∙ ap suc (length-numbers d n (drop d b))
+
+pub under-bits : (d a : ℕ) → under 2 (bits d a) ≡ true
+under-bits zero a = ap (under 2) (bits-zero a) ∙ under-nil 2
+under-bits (suc d) a = ap (under 2) (bits-suc d a) ∙ under-more 2 (a % 2) (bits d (a / 2)) grind (under-bits d (a / 2))
+
+pub under-all : (d : ℕ) (xs : List ℕ) → under 2 (all_bits d xs) ≡ true
+unfolding Rattle.rattle_tls_mlkem.specs.all_bits
+under-all d [] = under-nil 2
+under-all d (x ∷ r) = under-append 2 (bits d x) (all_bits d r) (under-bits d x) (under-all d r)
+
+pub number-lt : (d : ℕ) (b : List ℕ) → under 2 b ≡ true → number (take d b) < 2 ^ d
+number-lt zero b h = grind (number-nil)
+number-lt (suc d) [] h = grind (number-nil)
+number-lt (suc d) (x ∷ r) h =
+    let u = under-head 2 x r h in
+    let i = number-lt d r u.1 in
+    let z = 2 ^ d in
+    let e : 2 ^ suc d ≡ 2 * z = grind in
+    grind (number-cons x (take d r), u.0, i, e)
+
+pub halves : (n : ℕ) (b : List ℕ) → under 2 b ≡ true → under Q (each (decompress_q 1) (numbers 1 n b)) ≡ true
+halves zero b h = ap (λ l. under Q (each (decompress_q 1) l)) (numbers-zero 1 b) ∙ ap (under Q) (each-nil (decompress_q 1)) ∙ under-nil Q
+halves (suc n) b h =
+    let x = number (take 1 b) in
+    let i : x < 2 = number-lt 1 b h in
+    ap (λ l. under Q (each (decompress_q 1) l)) (numbers-suc 1 n b) ∙ ap (under Q) (each-cons (decompress_q 1) x (numbers 1 n (drop 1 b)))
+      ∙ under-more Q (decompress_q 1 x) (each (decompress_q 1) (numbers 1 n (drop 1 b))) (grind (i)) (halves n (drop 1 b) (under-drop 2 1 b h))
+
+-- Nothing to reduce when all is below q.
+pub each-mod : (f : List ℕ) → under Q f ≡ true → each (λ x. x % Q) f ≡ f
+each-mod [] h = each-nil (λ x. x % Q)
+each-mod (x ∷ r) h =
+    let u = under-head Q x r h in
+    let e : x % Q ≡ x = grind (u.0) in
+    each-cons (λ x. x % Q) x r ∙ ap (λ v. v ∷ each (λ x. x % Q) r) e ∙ ap (λ l. x ∷ l) (each-mod r u.1)
+
+pub byte-bits : (x : ℕ) → bits 8 x ≡ (x % 2) ∷ (x / 2 % 2) ∷ (x / 4 % 2) ∷ (x / 8 % 2) ∷ (x / 16 % 2) ∷ (x / 32 % 2) ∷ (x / 64 % 2) ∷ (x / 128 % 2) ∷ []
+byte-bits x =
+    let a1 = x / 2 in
+    let a2 = a1 / 2 in
+    let a3 = a2 / 2 in
+    let a4 = a3 / 2 in
+    let a5 = a4 / 2 in
+    let a6 = a5 / 2 in
+    let a7 = a6 / 2 in
+    let e2 : a2 ≡ x / 4 = omega in
+    let e3 : a3 ≡ x / 8 = omega in
+    let e4 : a4 ≡ x / 16 = omega in
+    let e5 : a5 ≡ x / 32 = omega in
+    let e6 : a6 ≡ x / 64 = omega in
+    let e7 : a7 ≡ x / 128 = omega in
+    grind (bits-suc 7 x, bits-suc 6 a1, bits-suc 5 a2, bits-suc 4 a3, bits-suc 3 a4, bits-suc 2 a5, bits-suc 1 a6, bits-suc 0 a7, bits-zero (a7 / 2), e2, e3, e4, e5, e6, e7)
+
+pub all-nil : (d : ℕ) → all_bits d [] ≡ []
+unfolding Rattle.rattle_tls_mlkem.specs.all_bits
+all-nil d = refl
+
+pub length-bits : (d a : ℕ) → length (bits d a) ≡ d
+length-bits zero a = ap length (bits-zero a)
+length-bits (suc d) a = ap length (bits-suc d a) ∙ ap suc (length-bits d (a / 2))
+
+pub length-all : (d : ℕ) (xs : List ℕ) → length (all_bits d xs) ≡ length xs * d
+length-all d [] = grind (all-nil d)
+length-all d (x ∷ r) = grind (all-cons d x r, length-append, length-bits d x, length-all d r)
+
+pub bits-back : (d : ℕ) (b : List ℕ) → length b ≡ d → under 2 b ≡ true → bits d (number b) ≡ b
+bits-back zero [] h u = bits-zero (number [])
+bits-back zero (x ∷ r) h u = grind (h)
+bits-back (suc d) [] h u = grind (h)
+bits-back (suc d) (x ∷ r) h u =
+    let v = under-head 2 x r u in
+    let z = number r in
+    let m : (x + 2 * z) % 2 ≡ x = grind (v.0) in
+    let q : (x + 2 * z) / 2 ≡ z = grind (v.0) in
+    ap (bits (suc d)) (number-cons x r) ∙ bits-suc d (x + 2 * z) ∙ ap (λ a. a ∷ bits d ((x + 2 * z) / 2)) m ∙ ap (λ a. x ∷ bits d a) q
+      ∙ ap (λ l. x ∷ l) (bits-back d r (grind (h)) v.1)
+
+pub cut : {A : Type 0} (n : ℕ) (xs : List A) → take n xs ++ drop n xs ≡ xs
+cut zero xs = grind
+cut (suc n) [] = grind
+cut (suc n) (x ∷ r) = grind (cut n r)
+
+-- The bits of the numbers read from bits are those bits.
+pub all-back : (d n : ℕ) (b : List ℕ) → length b ≡ n * d → under 2 b ≡ true → all_bits d (numbers d n b) ≡ b
+all-back d zero [] h u = ap (all_bits d) (numbers-zero d []) ∙ all-nil d
+all-back d zero (x ∷ r) h u = grind (h)
+all-back d (suc n) b h u =
+    let m = n * d in
+    let l : length b ≡ d + m = grind (h) in
+    let t = length-take d b (grind (l)) in
+    ap (all_bits d) (numbers-suc d n b) ∙ all-cons d (number (take d b)) (numbers d n (drop d b))
+      ∙ ap (λ x. x ++ all_bits d (numbers d n (drop d b))) (bits-back d (take d b) t (under-take 2 d b u))
+      ∙ ap (λ x. take d b ++ x) (all-back d n (drop d b) (grind (l, length-drop d b)) (under-drop 2 d b u)) ∙ cut d b
+
+-- The numbers read from the bits of numbers of d bits are those numbers.
+pub numbers-back : (d : ℕ) (xs : List ℕ) → under (2 ^ d) xs ≡ true → numbers d (length xs) (all_bits d xs) ≡ xs
+numbers-back d [] u = numbers-zero d (all_bits d [])
+numbers-back d (x ∷ r) u =
+    let v = under-head (2 ^ d) x r u in
+    let R = all_bits d r in
+    let n = length r in
+    let z : bits d x ≡ bits (d + 0) x = ap (λ i. bits i x) grind in
+    let e : all_bits d (x ∷ r) ≡ bits (d + 0) x ++ R = all-cons d x r ∙ ap (λ l. l ++ R) z in
+    let m : x % 2 ^ d ≡ x = grind (v.0) in
+    let b : drop d (bits (d + 0) x ++ R) ≡ R = behind d 0 x R ∙ ap (λ l. l ++ R) (bits-zero (x / 2 ^ d)) in
+    ap (numbers d (suc n)) e ∙ numbers-suc d n (bits (d + 0) x ++ R) ∙ ap (λ a. a ∷ numbers d n (drop d (bits (d + 0) x ++ R))) (front d 0 x R ∙ m)
+      ∙ ap (λ l. x ∷ numbers d n l) b ∙ ap (λ l. x ∷ l) (numbers-back d r v.1)
+
+pub same-check : (p : List ℕ) → length p ≡ 384 → under 256 p ≡ true
+    → (under Q (byte_decode 12 p) ≡ true → byte_encode 12 (byte_decode12 p) ≡ p) × (byte_encode 12 (byte_decode12 p) ≡ p → under Q (byte_decode 12 p) ≡ true)
+same-check p h u =
+    let B = all_bits 8 p in
+    let F = byte_decode 12 p in
+    let G = byte_decode12 p in
+    let lb : length B ≡ 3072 = grind (length-all 8 p, h) in
+    let ub = under-all 8 p in
+    let pb : numbers 8 384 B ≡ p = ap (λ n. numbers 8 n B) (sym h) ∙ numbers-back 8 p u in
+    let lg : length G ≡ 256 = length-each (λ x. x % Q) F ∙ length-numbers 12 256 B in
+    let ug : under Q G ≡ true = under-each Q (λ x. x % Q) (λ x. grind) F in
+    let uw : under 4096 G ≡ true = under-each 4096 (λ x. x % Q) (λ x. grind) F in
+    let C = all_bits 12 G in
+    let lc : length C ≡ 3072 = grind (length-all 12 G, lg) in
+    ((λ s. ap (byte_encode 12) (each-mod F s) ∙ ap (numbers 8 384) (all-back 12 256 B lb ub) ∙ pb),
+      (λ e.
+        let c : B ≡ C = ap (all_bits 8) (sym e) ∙ all-back 8 384 C lc (under-all 12 G) in
+        let f : F ≡ G = ap (numbers 12 256) c ∙ ap (λ n. numbers 12 n C) (sym lg) ∙ numbers-back 12 G uw in
+        ap (under Q) f ∙ ug))
+
+pub split : (n : ℕ) (a b c : Bool) → (eqb n 1184 && (a && (b && c))) ≡ true → (n ≡ 1184) × (a ≡ true) × (b ≡ true) × (c ≡ true)
+split n a b c h = grind (h)
+
+pub join : (n : ℕ) (a b c : Bool) → n ≡ 1184 → a ≡ true → b ≡ true → c ≡ true → (eqb n 1184 && (a && (b && c))) ≡ true
+join n a b c h x y z = grind (h, x, y, z)
+
+-- (7.1) for the three polynomials of a key.
+abbrev pub Same : List ℕ → ℕ → Type 0
+Same ek i = byte_encode 12 (byte_decode12 (key_part i ek)) ≡ key_part i ek
+
+pub standard-check : (ek : List ℕ) → under 256 ek ≡ true
+    → (key_ok ek ≡ true → (length ek ≡ 1184) × Same ek 0 × Same ek 1 × Same ek 2) × ((length ek ≡ 1184) × Same ek 0 × Same ek 1 × Same ek 2 → key_ok ek ≡ true)
+standard-check ek u =
+    let P : (i : ℕ) → i < 3 → length ek ≡ 1184 → length (key_part i ek) ≡ 384 = λ i h l. length-take 384 (drop (384 * i) ek) (grind (length-drop (384 * i) ek, l, h)) in
+    let U : (i : ℕ) → under 256 (key_part i ek) ≡ true = λ i. under-take 256 384 (drop (384 * i) ek) (under-drop 256 (384 * i) ek u) in
+    let a = under Q (byte_decode 12 (key_part 0 ek)) in
+    let b = under Q (byte_decode 12 (key_part 1 ek)) in
+    let c = under Q (byte_decode 12 (key_part 2 ek)) in
+    ((λ k.
+        let s = split (length ek) a b c k in
+        (s.0, (same-check (key_part 0 ek) (P 0 grind s.0) (U 0)).0 s.1, (same-check (key_part 1 ek) (P 1 grind s.0) (U 1)).0 s.2, (same-check (key_part 2 ek) (P 2 grind s.0) (U 2)).0 s.3)),
+      (λ t.
+        join (length ek) a b c t.0 ((same-check (key_part 0 ek) (P 0 grind t.0) (U 0)).1 t.1) ((same-check (key_part 1 ek) (P 1 grind t.0) (U 1)).1 t.2)
+          ((same-check (key_part 2 ek) (P 2 grind t.0) (U 2)).1 t.3)))

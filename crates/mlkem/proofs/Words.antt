@@ -1,0 +1,111 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Arithmetic modulo 3329 without branches: each result is the one of the specification.
+from RattleGenerated.Prelude use ThisTarget
+mod Words ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, zero, bit_and, bit_or
+from RattleGenerated.Prelude use ◌⊎◌, cond, eqb, inl, inr, ltb, refl, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≡◌, ◌≤◌
+from native.Nat use mul-le-mul
+from native.Bits use bit_and-two-pow-sub-one, zero-bit_or, bit_or-zero
+from std.Path use ap, ap₂, sym, ◌∙◌
+from Rattle.rattle_tls_mlkem.specs use Q, qadd, qsub, qmul, compress_q
+from Rattle.rattle_tls_mlkem.crate.needs use
+    kem-add_q-returns-goal, kem-sub_q-returns-goal, kem-mul_q-returns-goal, kem-compress_u16-returns-goal
+
+pub and16 : (a : ℕ) → bit_and a 65535 ≡ a % 65536
+and16 a = bit_and-two-pow-sub-one 16 a
+
+pub and32 : (a : ℕ) → bit_and a 4294967295 ≡ a % 4294967296
+and32 a = bit_and-two-pow-sub-one 32 a
+
+-- A mask of 32 equal bits, made from the bit b, takes one of two words.
+pub choose : (d s b : ℕ) → d < 4294967296 → s < 4294967296 → b < 2
+    → bit_or (bit_and d (4294967295 - (4294967296 - b) % 4294967296)) (bit_and s ((4294967296 - b) % 4294967296)) ≡ cond (eqb b 0) d s
+choose d s b hd hs hb =
+    let cases : (b ≡ 0) ⊎ (b ≡ 1) = omega (hb) in
+    elim cases [
+        inl z ↦
+          let m : (4294967296 - b) % 4294967296 ≡ 0 = omega (z) in
+          let x : bit_and d 4294967295 ≡ d = and32 d ∙ omega (hd) in
+          let y : bit_and s 0 ≡ 0 = bit_and-two-pow-sub-one 0 s ∙ omega in
+          grind (z, m, x, y, bit_or-zero d)
+      | inr o ↦
+          let m : (4294967296 - b) % 4294967296 ≡ 4294967295 = omega (o) in
+          let x : bit_and s 4294967295 ≡ s = and32 s ∙ omega (hs) in
+          let y : bit_and d 0 ≡ 0 = bit_and-two-pow-sub-one 0 d ∙ omega in
+          grind (o, m, x, y, zero-bit_or s) ]
+
+-- r - 3329 when that is not negative.
+pub less_q : (r : ℕ) → r < 2147483648
+    → bit_or (bit_and ((r + 4294967296 - 3329) % 4294967296) (4294967295 - (4294967296 - (r + 4294967296 - 3329) % 4294967296 / 2147483648) % 4294967296))
+        (bit_and r ((4294967296 - (r + 4294967296 - 3329) % 4294967296 / 2147483648) % 4294967296)) ≡ cond (ltb r 3329) r (r - 3329)
+less_q r h =
+    let d = (r + 4294967296 - 3329) % 4294967296 in
+    let c = choose d r (d / 2147483648) omega (omega (h)) omega in
+    c ∙ grind (h)
+
+pub kem-add_q-returns {𝓁} : kem-add_q-returns-goal {𝓁}
+kem-add_q-returns k = λ ha hb.
+    let s : k.wrapping_add-s.result ≡ k.args.a + k.args.b = grind only (k.wrapping_add-s.ensures.value, ha, hb) in
+    let l = less_q k.wrapping_add-s.result (omega (s, ha, hb)) in
+    grind (l, s, ha, hb, k.wrapping_sub-d.ensures.value, k.borrow.is, k.wrapping_sub-mask.ensures.value, and16)
+
+pub kem-sub_q-returns {𝓁} : kem-sub_q-returns-goal {𝓁}
+kem-sub_q-returns k = λ ha hb. grind (ha, hb, k, and16)
+
+-- The quotient is estimated with 5039 / 2^24 for 1 / 3329, and is at most 2 too small.
+pub estimate : (p : ℕ) → p < 11075585 → (p * 5039 / 16777216 * 3329 ≤ p) × (p - p * 5039 / 16777216 * 3329 < 9987)
+estimate p h = (omega (h), omega (h))
+
+pub kem-mul_q-returns {𝓁} : kem-mul_q-returns-goal {𝓁}
+kem-mul_q-returns k = λ ha hb.
+    let p = k.args.a * k.args.b in
+    let u : p ≤ 3328 * 3328 = mul-le-mul {n₂ = 3328} {m₂ = 3328} (omega (ha)) (omega (hb)) in
+    let v : p < 11075585 = omega (u) in
+    let t = estimate p v in
+    let e : k.wrapping_mul-p.result ≡ p = k.wrapping_mul-p.ensures.value ∙ omega (v) in
+    let f : k.wrapping_mul.result ≡ p * 5039 = k.wrapping_mul.ensures.value ∙ ap (λ x. x * 5039 % 2 ^ 64) e ∙ omega (v) in
+    let q : k.qhat.result ≡ p * 5039 / 16777216 = k.qhat.is ∙ and32 (k.wrapping_mul.result / 2 ^ 24) ∙ ap (λ x. x / 2 ^ 24 % 4294967296) f ∙ omega (v) in
+    let m : k.wrapping_mul-2.result ≡ p * 5039 / 16777216 * 3329 = k.wrapping_mul-2.ensures.value ∙ ap (λ x. x * 3329 % 2 ^ 32) q ∙ omega (v, t.0) in
+    let r : k.wrapping_sub-r.result ≡ p - p * 5039 / 16777216 * 3329 =
+      k.wrapping_sub-r.ensures.value ∙ ap₂ (λ x y. (x + 2 ^ 32 - y) % 2 ^ 32) e m ∙ omega (v, t.0) in
+    let l : k.r.result ≡ cond (ltb k.wrapping_sub-r.result 3329) k.wrapping_sub-r.result (k.wrapping_sub-r.result - 3329) =
+      grind (less_q k.wrapping_sub-r.result (omega (r, t.1)), k.r.is, k.wrapping_sub-d1.ensures.value, k.wrapping_sub-m1.ensures.value) in
+    let b : k.r.result < 6658 = grind (l, r, t.1) in
+    let n = less_q k.r.result (omega (b)) in
+    let z : bit_or (bit_and k.wrapping_sub-d2.result (2 ^ 32 - 1 - k.wrapping_sub-m2.result)) (bit_and k.r.result k.wrapping_sub-m2.result)
+        ≡ cond (ltb k.r.result 3329) k.r.result (k.r.result - 3329) = grind (n, k.wrapping_sub-d2.ensures.value, k.wrapping_sub-m2.ensures.value) in
+    let w : cond (ltb k.r.result 3329) k.r.result (k.r.result - 3329) ≡ p % 3329 = grind (l, r, t.0, t.1) in
+    ap (λ x. bit_and x 65535) (z ∙ w) ∙ and16 (p % 3329) ∙ omega
+
+-- The same with 1290167 / 2^32, for the numbers that compression divides.
+pub estimate-more : (n : ℕ) → n < 3409921 → (n * 1290167 / 4294967296 * 3329 ≤ n) × (n - n * 1290167 / 4294967296 * 3329 < 6658)
+estimate-more n h = (omega (h), omega (h))
+
+pub rounded : (x c : ℕ) → (c ≡ 1024) ⊎ (c ≡ 16) → (x * c + 1664) / 3329 ≡ (2 * c * x + Q) / (2 * Q)
+rounded x c h = elim h [ inl a ↦ rw a omega | inr a ↦ rw a omega ]
+
+pub kem-compress_u16-returns {𝓁} : kem-compress_u16-returns-goal {𝓁}
+kem-compress_u16-returns k = λ hx hd.
+    let c = 2 ^ k.args.d in
+    let x = k.args.x in
+    let hc : (c ≡ 1024) ⊎ (c ≡ 16) = elim hd [ inl a ↦ inl (ap (λ d. 2 ^ d) a) | inr a ↦ inr (ap (λ d. 2 ^ d) a) ] in
+    let N = x * c + 1664 in
+    let hn : N < 3409921 = elim hc [ inl a ↦ rw a (omega (hx)) | inr a ↦ rw a (omega (hx)) ] in
+    let t = estimate-more N hn in
+    let K = N * 1290167 / 4294967296 in
+    let n0 : x * c % 2 ^ 64 ≡ x * c = omega (hn) in
+    let n : k.wrapping_add-num.result ≡ N = k.wrapping_add-num.ensures.value ∙ ap (λ y. (y + 1664) % 2 ^ 64) n0 ∙ omega (hn) in
+    let f : k.wrapping_mul.result ≡ N * 1290167 = k.wrapping_mul.ensures.value ∙ ap (λ y. y * 1290167 % 2 ^ 64) n ∙ omega (hn) in
+    let q : k.q.result ≡ K = k.q.is ∙ ap (λ y. y / 2 ^ 32) f in
+    let m : k.wrapping_mul-2.result ≡ K * 3329 = k.wrapping_mul-2.ensures.value ∙ ap (λ y. y * 3329 % 2 ^ 64) q ∙ omega (hn, t.0) in
+    let r : k.wrapping_sub-rem.result ≡ N - K * 3329 =
+      k.wrapping_sub-rem.ensures.value ∙ ap₂ (λ y z. (y + 2 ^ 64 - z) % 2 ^ 64) n m ∙ omega (hn, t.0) in
+    let s : k.wrapping_sub-adj.result ≡ cond (ltb (N - K * 3329) 3329) 0 1 =
+      grind (k.wrapping_sub-adj.ensures.value, k.wrapping_sub.ensures.value, r, t.1) in
+    let a : k.wrapping_add.result ≡ N / 3329 = grind (k.wrapping_add.ensures.value, q, s, t.0, t.1, hn) in
+    let o : k.wrapping_sub-2.result ≡ c - 1 = elim hc [ inl e ↦ grind (k.wrapping_sub-2.ensures.value, e) | inr e ↦ grind (k.wrapping_sub-2.ensures.value, e) ] in
+    let g : k.wrapping_add.result ≡ (2 * c * x + Q) / (2 * Q) = a ∙ rounded x c hc in
+    let w : bit_and k.wrapping_add.result (c - 1) ≡ k.wrapping_add.result % c = bit_and-two-pow-sub-one k.args.d k.wrapping_add.result in
+    let y : k.wrapping_add.result % c < 65536 = elim hc [ inl e ↦ rw e omega | inr e ↦ rw e omega ] in
+    ap (λ v. bit_and (bit_and k.wrapping_add.result v) 65535) o ∙ ap (λ v. bit_and v 65535) w ∙ and16 (k.wrapping_add.result % c)
+      ∙ omega (y) ∙ ap (λ v. v % c) g
