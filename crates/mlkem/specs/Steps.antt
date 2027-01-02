@@ -1,9 +1,9 @@
 -- SPDX-License-Identifier: Apache-2.0
 -- Where the loops of the transforms stand. Used by the invariants only, no contract mentions these.
 from Prim.Native.Nat use suc, zero
-from RattleGenerated.Prelude use ◌&&◌, List, ℕ, cond, leb, ltb, ◌*◌, ◌+◌, ◌-◌, ◌^◌, take, drop
+from RattleGenerated.Prelude use ◌&&◌, List, ℕ, cond, leb, ltb, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌%◌, ◌^◌, take, drop
 from native.List use get_or
-from Rattle.rattle_tls_mlkem.specs.Poly use ZETAS, ZETAS_DOWN, ntt_pass, inv_pass
+from Rattle.rattle_tls_mlkem.specs.Poly use qsub, ZETAS, ZETAS_DOWN, ntt_pass, inv_pass
 
 -- The last p passes of the transform, and of its inverse without the final product.
 unfoldable pub ntt_left : ℕ → List ℕ → List ℕ
@@ -25,3 +25,10 @@ down_zetas n = take n (drop (128 - 2 * n) ZETAS_DOWN)
 abbrev pub fly : (ℕ → ℕ → ℕ) → (ℕ → ℕ → ℕ) → ℕ → ℕ → ℕ → List ℕ → ℕ → ℕ
 fly f g n s j xs t = cond (leb s t && ltb t (s + j)) (f (get_or xs t 0) (get_or xs (t + n) 0))
     (cond (leb (s + n) t && ltb t (s + n + j)) (g (get_or xs (t - n) 0) (get_or xs t 0)) (get_or xs t 0))
+
+-- The coefficient that half a byte gives: two bits less two bits.
+abbrev pub four_bits : ℕ → ℕ
+four_bits v = qsub (v % 2 + v / 2 % 2) (v / 4 % 2 + v / 8 % 2)
+
+abbrev pub half_byte : List ℕ → ℕ → ℕ
+half_byte b i = four_bits (get_or b (i / 2) 0 / 2 ^ (i % 2 * 4))

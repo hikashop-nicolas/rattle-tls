@@ -15,7 +15,8 @@ from Rattle.rattle_tls_mlkem.specs use
     Q, under, both, blockwise, ZETAS, ZETAS_DOWN, plus_z, less_z, sum_z, gap_z, ntt_left, inv_left, up_zetas, down_zetas, fly
 from Rattle.rattle_tls_mlkem.specs use qmul, qadd, qsub, ntt, inv_ntt, ntt_pass, inv_pass, each
 from Rattle.rattle_tls_mlkem.crate.needs use
-    kem-ntt-loop-len-init-goal, kem-ntt-loop-j-preserved-goal, kem-ntt-loop-start-preserved-goal, kem-ntt-loop-len-preserved-goal, kem-ntt-returns-goal
+    kem-ntt-loop-len-init-goal, kem-ntt-loop-j-preserved-goal, kem-ntt-loop-start-preserved-goal, kem-ntt-loop-len-preserved-goal, kem-ntt-returns-goal,
+    kem-inv_ntt-loop-j-preserved-goal, kem-inv_ntt-loop-start-preserved-goal, kem-inv_ntt-loop-len-preserved-goal, kem-inv_ntt-loop-i-preserved-goal, kem-inv_ntt-returns-goal
 from Rattle.rattle_tls_mlkem.crate.proofs.Poly use
     elem-at, length-each, each-at, under-each, under-from,
     under-at, under-set, under-take, under-drop, under-append, both-at, length-both, length-take, blockwise-nil, blockwise-cons
@@ -178,6 +179,21 @@ low-pow (suc p) h =
     let v : 0 < 2 ^ p = pow-pos p in
     absurd (omega (h, u, v))
 
+pub pow-up : (a b : ℕ) → a ≤ b → 2 ^ a ≤ 2 ^ b
+pow-up zero b h = pow-pos b
+pow-up (suc a) zero h = absurd (omega (h))
+pow-up (suc a) (suc b) h =
+    let u : 2 ^ suc a ≡ 2 * 2 ^ a = grind in
+    let v : 2 ^ suc b ≡ 2 * 2 ^ b = grind in
+    omega (u, v, pow-up a b (omega (h)))
+
+pub top-pow : (p : ℕ) → p ≤ 7 → 128 < 2 ^ (8 - p) → p ≡ 0
+top-pow zero h g = refl
+top-pow (suc q) h g =
+    let w : 2 ^ (7 - q) ≤ 2 ^ 7 = pow-up (7 - q) 7 omega in
+    let e : 2 ^ (8 - suc q) ≡ 2 ^ (7 - q) = ap (λ i. 2 ^ i) {x = 8 - suc q} {y = 7 - q} omega in
+    absurd (omega (g, w, e))
+
 -- After the last block of a pass nothing is left of it.
 pub pass-end : (f g : ℕ → ℕ → ℕ → ℕ) (len s n : ℕ) (zs ys w : List ℕ) → length zs ≡ n → length ys ≤ s
     → take s ys ++ blockwise f g len (drop n zs) (drop s ys) ≡ w → ys ≡ w
@@ -301,8 +317,8 @@ kem-ntt-loop-j-preserved k =
       let y = get_or X (s0 + j + len) 0 in
       let hx : x < Q = under-at Q X (s0 + j) u (omega (lx, hj, g)) in
       let hy : y < Q = under-at Q X (s0 + j + len) u (omega (lx, hj, g)) in
-      let ax : get_or A (s0 + j) 0 ≡ x = t.1 (s0 + j) ∙ grind (hj) in
-      let ay : get_or A (s0 + j + len) 0 ≡ y = t.1 (s0 + j + len) ∙ grind (hj) in
+      let ax : get_or A (s0 + j) 0 ≡ x = t.1 (s0 + j) ∙ grind only (hj) in
+      let ay : get_or A (s0 + j + len) 0 ≡ y = t.1 (s0 + j + len) ∙ grind only (hj) in
       let e : k.after-if-idx0-lt256.a ≡ set (set A (s0 + j + len) (less_z z x y)) (s0 + j) (plus_z z x y) = elim k.after-if-idx0-lt256.branch [
           inl b ↦
             let e1 : b.element-a.value ≡ y = sym (elem-at A k.saturating_add-idx1.result b.element-a.value 0 b.element-a.is) ∙ ap (λ i. get_or A i 0) p1 ∙ ay in
@@ -313,3 +329,160 @@ kem-ntt-loop-j-preserved k =
       (ap (under Q) e ∙ under-set Q (s0 + j) (plus_z z x y) (set A (s0 + j + len) (less_z z x y)) (under-set Q (s0 + j + len) (less_z z x y) A t.0 omega) omega,
         λ q. ap (λ l. get_or l q 0) e ∙ fly-step (plus_z z) (less_z z) len s0 j X A t.1 hj (omega (la, hj, g)) q
           ∙ ap (λ j. fly (plus_z z) (less_z z) len s0 j X q) (sym j1)))
+
+-- The inverse: the same blocks, with the zetas from the last one down.
+pub length-down : (n : ℕ) → n ≤ 64 → length (down_zetas n) ≡ n
+length-down n h = length-take n (drop (128 - 2 * n) ZETAS_DOWN) (grind (length-drop (128 - 2 * n) ZETAS_DOWN, h))
+
+pub down-at : (n m : ℕ) → n ≤ 64 → m < n → get_or (down_zetas n) m 0 ≡ get_or ZETAS (2 * n - 1 - m) 0
+down-at n m h l = get_or-take n (drop (128 - 2 * n) ZETAS_DOWN) m 0 l ∙ get_or-drop (128 - 2 * n) ZETAS_DOWN m 0
+  ∙ mirrored-at 128 (128 - 2 * n + m) all-mirrored (omega (h, l)) ∙ ap (λ j. get_or ZETAS j 0) {x = 127 - (128 - 2 * n + m)} {y = 2 * n - 1 - m} (omega (h, l))
+
+-- The pass that starts with k = 2 ^ p - 1, seen from the other side.
+pub inv-pass-of : (p len k : ℕ) → p ≤ 7 → len ≤ 128 → len ≡ 2 ^ (8 - p) → k ≡ 2 ^ p - 1
+    → (Pass len (suc k / 2)) × (k ≡ 2 * (suc k / 2) - 1) × (suc k / 2 ≡ 2 ^ p / 2)
+inv-pass-of zero len k h g a b = absurd (omega (a, g))
+inv-pass-of (suc q) len k h g a b =
+    let u : 2 ^ suc q ≡ 2 * 2 ^ q = grind in
+    let v = pow-pos q in
+    let n : suc k / 2 ≡ 2 ^ q = omega (b, u, v) in
+    let e : 7 - (7 - q) ≡ q = omega (h) in
+    let l7 : len ≡ 2 ^ (7 - q) = a ∙ ap (λ i. 2 ^ i) {x = 8 - suc q} {y = 7 - q} omega in
+    let two : 2 ≤ 2 ^ (7 - q) =
+      let s : 7 - q ≡ suc (6 - q) = omega (h) in
+      let t : 2 ^ (7 - q) ≡ 2 * 2 ^ (6 - q) = ap (λ i. 2 ^ i) s ∙ grind in
+      omega (t, pow-pos (6 - q)) in
+    (pass-of (7 - q) len (suc k / 2) omega (omega (l7, two)) l7 (n ∙ ap (λ i. 2 ^ i) (sym e)), omega (b, u, v, n), omega (b, u, v))
+
+pub kem-inv_ntt-loop-len-preserved {𝓁} : kem-inv_ntt-loop-len-preserved-goal {𝓁}
+kem-inv_ntt-loop-len-preserved k =
+    let i = k.loop-len.invariant in
+    let s = k.loop-start.invariant in
+    let len = k.loop-len.len in
+    let n = suc k.loop-len.k / 2 in
+    let w = inv-pass-of i.0 len k.loop-len.k i.1 k.loop-len-test.is i.2 i.3 in
+    let f = fits len n s.0 k.loop-start.start w.0 s.1 s.2 in
+    let m = f.2 k.loop-start-test.is in
+    let x = inv-next i.0 len n i.1 k.loop-len-test.is i.2 w.2 in
+    let Z = down_zetas n in
+    let A = k.loop-start.a in
+    let s0 = k.loop-start.start in
+    (x.0, x.1, grind (k.saturating_mul-len.ensures.value, k.loop-len-test.is, x.2), omega (s.3, m, w.1, x.3), λ u.
+      let r = s.4 (i.4 u).1 in
+      let e : A ≡ blockwise sum_z gap_z len Z k.loop-len.a =
+        pass-end sum_z gap_z len s0 n Z A (blockwise sum_z gap_z len Z k.loop-len.a)
+          (length-down n f.0) (grind (k.ranges-loop-start.a-length, k.loop-start-test.is))
+          (ap (λ v. take s0 A ++ blockwise sum_z gap_z len (drop v Z) (drop s0 A)) (sym m) ∙ r.0) in
+      (x.4 k.loop-len.a A (inv_left 7 k.args.a.old) e (i.4 u).0, r.1))
+
+pub kem-inv_ntt-loop-start-preserved {𝓁} : kem-inv_ntt-loop-start-preserved-goal {𝓁}
+kem-inv_ntt-loop-start-preserved k =
+    let i = k.loop-len.invariant in
+    let s = k.loop-start.invariant in
+    let v = k.loop-j.invariant in
+    let len = k.loop-len.len in
+    let n = suc k.loop-len.k / 2 in
+    let s0 = k.loop-start.start in
+    let w = inv-pass-of i.0 len k.loop-len.k i.1 k.loop-len-test.is i.2 i.3 in
+    let f = fits len n s.0 s0 w.0 s.1 s.2 in
+    let g = f.1 k.loop-start-test.is in
+    let kv : k.loop-start.k ≡ 2 * n - 1 - s.0 = omega (s.3, w.1) in
+    let kl : k.loop-start.k < 128 = omega (kv, f.0) in
+    let kp : 0 < k.loop-start.k = omega (kv, g.0) in
+    let z : k.if-k-lt128.z ≡ get_or ZETAS k.loop-start.k 0 = elim k.if-k-lt128.branch [
+        inl b ↦ b.z-is ∙ sym (elem-at ZETAS k.loop-start.k b.element-value.value 0 b.element-value.is)
+      | inr b ↦ absurd (omega (b.if-k-lt128.is, kl)) ] in
+    let kn : k.if-k-gt0.k ≡ k.loop-start.k - 1 = elim k.if-k-gt0.branch [
+        inl b ↦ b.k-is ∙ b.k.is
+      | inr b ↦ absurd (omega (b.if-k-gt0.is, kp)) ] in
+    let zq : k.if-k-lt128.z < Q = grind only (z, under-at Q ZETAS k.loop-start.k zetas-under (omega (kl))) in
+    let zu : get_or (down_zetas n) s.0 0 ≡ k.if-k-lt128.z = down-at n s.0 f.0 g.0 ∙ ap (λ j. get_or ZETAS j 0) (sym kv) ∙ sym z in
+    let j : k.loop-j.j ≡ len = omega (v.0, k.loop-j-test.is) in
+    let m2 : k.saturating_mul.result ≡ 2 * len = grind (k.saturating_mul.ensures.value, g.1) in
+    let s2 : k.saturating_add-start.result ≡ s0 + 2 * len = grind (k.saturating_add-start.ensures.value, m2, g.1) in
+    (suc s.0, g.0, s2 ∙ grind (s.2), omega (kn, s.3), λ u.
+      let r = s.4 u in
+      let t = v.1 r.1 zq in
+      let b = block-step sum_z gap_z len s0 s.0 k.if-k-lt128.z (down_zetas n) k.loop-start.a k.loop-j.a (grind (k.ranges-loop-j.a-length, k.ranges-loop-start.a-length))
+          (grind (g.1, k.ranges-loop-start.a-length)) (grind (length-down n f.0, g.0)) zu (λ x. t.1 x ∙ ap (λ j. fly (sum_z k.if-k-lt128.z) (gap_z k.if-k-lt128.z) len s0 j k.loop-start.a x) j) in
+      (ap (λ x. take x k.loop-j.a ++ blockwise sum_z gap_z len (drop (suc s.0) (down_zetas n)) (drop x k.loop-j.a)) s2 ∙ b ∙ r.0, t.0))
+
+pub kem-inv_ntt-loop-j-preserved {𝓁} : kem-inv_ntt-loop-j-preserved-goal {𝓁}
+kem-inv_ntt-loop-j-preserved k =
+    let i = k.loop-len.invariant in
+    let s = k.loop-start.invariant in
+    let v = k.loop-j.invariant in
+    let len = k.loop-len.len in
+    let n = suc k.loop-len.k / 2 in
+    let s0 = k.loop-start.start in
+    let j = k.loop-j.j in
+    let X = k.loop-start.a in
+    let A = k.loop-j.a in
+    let w = inv-pass-of i.0 len k.loop-len.k i.1 k.loop-len-test.is i.2 i.3 in
+    let f = fits len n s.0 s0 w.0 s.1 s.2 in
+    let g = (f.1 k.loop-start-test.is).1 in
+    let hj = k.loop-j-test.is in
+    let j1 : k.saturating_add-j.result ≡ suc j = grind (k.saturating_add-j.ensures.value, hj, g) in
+    let p0 : k.saturating_add-idx0.result ≡ s0 + j = grind (k.saturating_add-idx0.ensures.value, hj, g) in
+    let p1 : k.saturating_add-idx1.result ≡ s0 + j + len = grind (k.saturating_add-idx1.ensures.value, p0, hj, g) in
+    let lx = k.ranges-loop-start.a-length in
+    let la = k.ranges-loop-j.a-length in
+    (omega (j1, hj), λ u zq.
+      let t = v.1 u zq in
+      let z = k.if-k-lt128.z in
+      let x = get_or X (s0 + j) 0 in
+      let y = get_or X (s0 + j + len) 0 in
+      let hx : x < Q = under-at Q X (s0 + j) u (omega (lx, hj, g)) in
+      let hy : y < Q = under-at Q X (s0 + j + len) u (omega (lx, hj, g)) in
+      let ax : get_or A (s0 + j) 0 ≡ x = t.1 (s0 + j) ∙ grind only (hj) in
+      let ay : get_or A (s0 + j + len) 0 ≡ y = t.1 (s0 + j + len) ∙ grind only (hj) in
+      let e : k.after-if-idx0-lt256.a ≡ set (set A (s0 + j + len) (gap_z z x y)) (s0 + j) (sum_z z x y) = elim k.after-if-idx0-lt256.branch [
+          inl b ↦
+            let e0 : b.element-a.value ≡ x = sym (elem-at A k.saturating_add-idx0.result b.element-a.value 0 b.element-a.is) ∙ ap (λ i. get_or A i 0) p0 ∙ ax in
+            let e1 : b.element-a-2.value ≡ y = sym (elem-at A k.saturating_add-idx1.result b.element-a-2.value 0 b.element-a-2.is) ∙ ap (λ i. get_or A i 0) p1 ∙ ay in
+            let ad : b.add_q-a.result ≡ sum_z z x y = b.add_q-a.ensures.value (grind only (e0, hx)) (grind only (e1, hy)) ∙ ap₂ qadd e0 e1 in
+            let su : b.sub_q.result ≡ qsub y x = b.sub_q.ensures.value (grind only (e1, hy)) (grind only (e0, hx)) ∙ ap₂ qsub e1 e0 in
+            let qs : qsub y x < Q = omega in
+            let mu : b.mul_q-a.result ≡ gap_z z x y = b.mul_q-a.ensures.value zq (grind only (su, qs)) ∙ ap (qmul z) su in
+            b.a-is ∙ ap₂ (λ l v. set l k.saturating_add-idx1.result v) (ap₂ (set A) p0 ad) mu
+              ∙ ap (λ i. set (set A (s0 + j) (sum_z z x y)) i (gap_z z x y)) p1
+              ∙ set_comm A (s0 + j) (s0 + j + len) (sum_z z x y) (gap_z z x y) (omega (hj))
+        | inr b ↦ absurd (grind (b.not-then-idx0-lt256, p0, p1, hj, g)) ] in
+      (ap (under Q) e ∙ under-set Q (s0 + j) (sum_z z x y) (set A (s0 + j + len) (gap_z z x y)) (under-set Q (s0 + j + len) (gap_z z x y) A t.0 omega) omega,
+        λ q. ap (λ l. get_or l q 0) e ∙ fly-step (sum_z z) (gap_z z) len s0 j X A t.1 hj (omega (la, hj, g)) q
+          ∙ ap (λ j. fly (sum_z z) (gap_z z) len s0 j X q) (sym j1)))
+
+pub kem-inv_ntt-loop-i-preserved {𝓁} : kem-inv_ntt-loop-i-preserved-goal {𝓁}
+kem-inv_ntt-loop-i-preserved k =
+    let v = k.loop-i.invariant in
+    let i = k.loop-i.i in
+    let A = k.loop-i.a in
+    let X = k.loop-len.a in
+    let hi = k.loop-i-test.is in
+    let la = k.ranges-loop-i.a-length in
+    let i1 : k.saturating_add-i.result ≡ suc i = grind (k.saturating_add-i.ensures.value, hi) in
+    (omega (i1, hi), λ u t.
+      let h = v.1 u in
+      let x = get_or X i 0 in
+      let hx : x < Q = under-at Q X i u (omega (k.ranges-loop-len.a-length, hi)) in
+      let ex : k.element-a.value ≡ x = sym (elem-at A i k.element-a.value 0 k.element-a.is) ∙ h i ∙ grind in
+      let m : k.mul_q-a-2.result ≡ qmul 3303 x = k.mul_q-a-2.ensures.value (grind only (ex, hx)) omega ∙ grind (ex) in
+      let cases : (t ≡ i) ⊎ (t ≢ i) = omega in
+      elim cases [
+          inl a ↦ rw a (get_or-set_same A i k.mul_q-a-2.result 0 (omega (la, hi)) ∙ m ∙ grind (i1))
+        | inr b ↦ get_or-set-ne A i t k.mul_q-a-2.result 0 (λ e. b (sym e)) ∙ h t ∙ grind (i1, b) ])
+
+pub kem-inv_ntt-returns {𝓁} : kem-inv_ntt-returns-goal {𝓁}
+unfolding Rattle.rattle_tls_mlkem.specs.inv_left
+kem-inv_ntt-returns k = λ u.
+    let i = k.loop-len.invariant in
+    let v = k.loop-i.invariant in
+    let z : i.0 ≡ 0 = top-pow i.0 i.1 (omega (i.2, k.loop-len-test.is)) in
+    let r = i.4 u in
+    let X = k.loop-len.a in
+    let e : X ≡ inv_left 7 k.args.a.old = ap (λ p. inv_left p X) (sym z) ∙ r.0 in
+    let lx = k.ranges-loop-len.a-length in
+    let la = k.ranges-loop-i.a-length in
+    let g : k.loop-i.a ≡ each (qmul 3303) X = ext_get_or 0 k.loop-i.a (each (qmul 3303) X) (la ∙ sym (length-each (qmul 3303) X ∙ lx)) (λ t l.
+      v.1 r.1 t ∙ grind (l, la, k.loop-i-test.is) ∙ sym (each-at (qmul 3303) X t (omega (l, la, lx)))) in
+    (k.end-a ∙ g ∙ ap (each (qmul 3303)) e, ap (under Q) (k.end-a ∙ g) ∙ under-each Q (qmul 3303) (λ x. omega) X)

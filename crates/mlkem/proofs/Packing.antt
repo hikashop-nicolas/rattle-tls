@@ -1,0 +1,336 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Algorithms 5 and 6 as the code runs them: four numbers in five bytes, two in one byte, two in three bytes.
+from RattleGenerated.Prelude use ThisTarget
+mod Packing ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, zero, bit_and, bit_or
+from RattleGenerated.Prelude use
+    ◌⊎◌, ◌≢◌, Bool, true, false, cond, inl, inr, List, ℕ, [], Some, None, refl, length, take, drop,
+    ◌<◌, ◌∷◌, ◌≡◌, ◌/◌, ◌-◌, ◌+◌, ◌*◌, ◌%◌, ◌^◌, ◌++◌, ◌≤◌
+from std.Path use ap, ap₂, sym, subst, ◌∙◌
+from std.List use append_assoc, append-nil
+from native.List use get_or, get_elem?, set, replicate, length-set, length-append, length-drop, get_or-set_same, get_or-set-ne, take-set_of_le, take-suc,
+    drop-eq-get_or-cons, get_or-take, get_or-drop, take_of_length-le
+from native.Nat use mod-eq_of_lt
+from native.Bits use bit_and-two-pow-sub-one, mul-two-pow-bit_or, bit_or_comm
+from Rattle.rattle_tls_mlkem.specs use Q, under, each, numbers, all_bits, bits, compress_q, byte_encode, byte_decode
+from Rattle.rattle_tls_mlkem.crate.needs use
+    kem-encode_d10-loop-i-init-goal, kem-encode_d10-loop-i-preserved-goal, kem-encode_d10-returns-clause-unnamed-2-goal,
+    kem-encode_d4-loop-i-init-goal, kem-encode_d4-loop-i-preserved-goal, kem-encode_d4-returns-clause-unnamed-2-goal,
+    kem-decode_12_checked-loop-i-init-goal, kem-decode_12_checked-loop-i-preserved-goal, kem-decode_12_checked-returns-then-b-goal, kem-decode_12_checked-returns-goal
+from Rattle.rattle_tls_mlkem.crate.proofs.Poly use elem-at, under-nil, under-head, under-more, under-append, under-at, each-at, length-each, length-take
+from Rattle.rattle_tls_mlkem.crate.proofs.Bits use join2, join3, join4, five, pair12, one-off, no-bits, numbers-zero, compress-lt
+from Rattle.rattle_tls_mlkem.crate.proofs.Sampling use above, below
+
+pub drop2 : (X : List ℕ) (p : ℕ) → p + 1 < length X → drop p X ≡ get_or X p 0 ∷ get_or X (p + 1) 0 ∷ drop (p + 2) X
+drop2 X p h = drop-eq-get_or-cons X p 0 (omega (h)) ∙ ap (λ l. get_or X p 0 ∷ l)
+    (ap (λ i. drop i X) {x = suc p} {y = p + 1} omega ∙ drop-eq-get_or-cons X (p + 1) 0 h ∙ ap (λ i. get_or X (p + 1) 0 ∷ drop i X) {x = suc (p + 1)} {y = p + 2} omega)
+
+pub drop3 : (X : List ℕ) (p : ℕ) → p + 2 < length X → drop p X ≡ get_or X p 0 ∷ get_or X (p + 1) 0 ∷ get_or X (p + 2) 0 ∷ drop (p + 3) X
+drop3 X p h = drop2 X p (omega (h)) ∙ ap (λ l. get_or X p 0 ∷ get_or X (p + 1) 0 ∷ l)
+    (drop-eq-get_or-cons X (p + 2) 0 h ∙ ap (λ i. get_or X (p + 2) 0 ∷ drop i X) {x = suc (p + 2)} {y = p + 3} omega)
+
+pub drop4 : (X : List ℕ) (p : ℕ) → p + 3 < length X
+    → drop p X ≡ get_or X p 0 ∷ get_or X (p + 1) 0 ∷ get_or X (p + 2) 0 ∷ get_or X (p + 3) 0 ∷ drop (p + 4) X
+drop4 X p h = drop3 X p (omega (h)) ∙ ap (λ l. get_or X p 0 ∷ get_or X (p + 1) 0 ∷ get_or X (p + 2) 0 ∷ l)
+    (drop-eq-get_or-cons X (p + 3) 0 h ∙ ap (λ i. get_or X (p + 3) 0 ∷ drop i X) {x = suc (p + 3)} {y = p + 4} omega)
+
+-- The low bits of one number beside the low bits of another.
+pub beside : (j k a b M : ℕ) → a < 2 ^ k → b % 2 ^ j * 2 ^ k < M → bit_or a (bit_and b (2 ^ j - 1) * 2 ^ k % M) ≡ a + b % 2 ^ j * 2 ^ k
+beside j k a b M h g =
+    ap (λ x. bit_or a (x * 2 ^ k % M)) (bit_and-two-pow-sub-one j b) ∙ ap (bit_or a) (mod-eq_of_lt g)
+      ∙ bit_or_comm a (b % 2 ^ j * 2 ^ k) ∙ mul-two-pow-bit_or k (b % 2 ^ j) a h ∙ grind only
+
+-- Four numbers of ten bits.
+pub ten-group : (n a b c d : ℕ) (r : List ℕ) → a < 1024 → b < 1024 → c < 1024 → d < 1024
+    → numbers 8 (suc (suc (suc (suc (suc n))))) (all_bits 10 (a ∷ b ∷ c ∷ d ∷ r))
+    ≡ (a % 256) ∷ (a / 256 + b % 64 * 4) ∷ (b / 64 + c % 16 * 16) ∷ (c / 16 + d % 4 * 64) ∷ (d / 4) ∷ numbers 8 n (all_bits 10 r)
+ten-group n a b c d r ha hb hc hd =
+    let w = a + 1024 * (b + 1024 * (c + 1024 * d)) in
+    let v0 : w % 256 ≡ a % 256 = omega in
+    let v1 : w / 256 % 256 ≡ a / 256 + b % 64 * 4 = omega (ha) in
+    let v2 : w / 65536 % 256 ≡ b / 64 + c % 16 * 16 = omega (ha, hb) in
+    let v3 : w / 16777216 % 256 ≡ c / 16 + d % 4 * 64 = omega (ha, hb, hc) in
+    let v4 : w / 4294967296 % 256 ≡ d / 4 = omega (ha, hb, hc, hd) in
+    ap (numbers 8 (suc (suc (suc (suc (suc n)))))) (join4 a b c d r ha hb hc hd) ∙ five n w (all_bits 10 r) ∙ grind only (v0, v1, v2, v3, v4)
+
+pub four-group : (n a b : ℕ) (r : List ℕ) → a < 16 → b < 16 → numbers 8 (suc n) (all_bits 4 (a ∷ b ∷ r)) ≡ (a + b * 16) ∷ numbers 8 n (all_bits 4 r)
+four-group n a b r ha hb =
+    let v : (a + 16 * b) % 256 ≡ a + b * 16 = omega (ha, hb) in
+    ap (numbers 8 (suc n)) (join2 a b r ha) ∙ one-off 8 n 0 (a + 16 * b) (all_bits 4 r) ∙ ap₂ (λ x l. x ∷ numbers 8 n l) v (no-bits ((a + 16 * b) / 2 ^ 8) (all_bits 4 r))
+
+-- The five bytes as the code makes them.
+pub ten-bytes : (a b c d : ℕ) → a < 1024 → b < 1024 → c < 1024 → d < 1024 → (r : List ℕ)
+    → bit_and a 255 ∷ bit_or (bit_and (a / 2 ^ 8) 3) (bit_and b 63 * 2 ^ 2 % 2 ^ 16) ∷ bit_or (bit_and (b / 2 ^ 6) 15) (bit_and c 15 * 2 ^ 4 % 2 ^ 16)
+        ∷ bit_or (bit_and (c / 2 ^ 4) 63) (bit_and d 3 * 2 ^ 6 % 2 ^ 16) ∷ bit_and (d / 2 ^ 2) 255 ∷ r
+    ≡ (a % 256) ∷ (a / 256 + b % 64 * 4) ∷ (b / 64 + c % 16 * 16) ∷ (c / 16 + d % 4 * 64) ∷ (d / 4) ∷ r
+ten-bytes a b c d ha hb hc hd r =
+    let p0 : bit_and a 255 ≡ a % 256 = bit_and-two-pow-sub-one 8 a in
+    let q1 : bit_and (a / 2 ^ 8) 3 ≡ a / 256 = bit_and-two-pow-sub-one 2 (a / 2 ^ 8) ∙ omega (ha) in
+    let q2 : bit_and (b / 2 ^ 6) 15 ≡ b / 64 = bit_and-two-pow-sub-one 4 (b / 2 ^ 6) ∙ omega (hb) in
+    let q3 : bit_and (c / 2 ^ 4) 63 ≡ c / 16 = bit_and-two-pow-sub-one 6 (c / 2 ^ 4) ∙ omega (hc) in
+    let p4 : bit_and (d / 2 ^ 2) 255 ≡ d / 4 = bit_and-two-pow-sub-one 8 (d / 2 ^ 2) ∙ omega (hd) in
+    let p1 = ap (λ x. bit_or x (bit_and b 63 * 2 ^ 2 % 2 ^ 16)) q1 ∙ beside 6 2 (a / 256) b (2 ^ 16) (omega (ha)) omega in
+    let p2 = ap (λ x. bit_or x (bit_and c 15 * 2 ^ 4 % 2 ^ 16)) q2 ∙ beside 4 4 (b / 64) c (2 ^ 16) (omega (hb)) omega in
+    let p3 = ap (λ x. bit_or x (bit_and d 3 * 2 ^ 6 % 2 ^ 16)) q3 ∙ beside 2 6 (c / 16) d (2 ^ 16) (omega (hc)) omega in
+    ap₂ (λ x l. x ∷ l) p0 (ap₂ (λ x l. x ∷ l) p1 (ap₂ (λ x l. x ∷ l) p2 (ap₂ (λ x l. x ∷ l) p3 (ap (λ x. x ∷ r) p4))))
+
+pub five-more : (o o1 o2 o3 o4 o5 r : List ℕ) (a b c d e : ℕ) → o1 ≡ o ++ (a ∷ []) → o2 ≡ o1 ++ (b ∷ []) → o3 ≡ o2 ++ (c ∷ []) → o4 ≡ o3 ++ (d ∷ []) → o5 ≡ o4 ++ (e ∷ [])
+    → (o5 ++ r ≡ o ++ (a ∷ b ∷ c ∷ d ∷ e ∷ r)) × (length o5 ≡ length o + 5)
+five-more o o1 o2 o3 o4 o5 r a b c d e h1 h2 h3 h4 h5 =
+    (ap (λ x. x ++ r) h5 ∙ append_assoc o4 (e ∷ []) r ∙ ap (λ x. x ++ (e ∷ r)) h4 ∙ append_assoc o3 (d ∷ []) (e ∷ r) ∙ ap (λ x. x ++ (d ∷ e ∷ r)) h3
+      ∙ append_assoc o2 (c ∷ []) (d ∷ e ∷ r) ∙ ap (λ x. x ++ (c ∷ d ∷ e ∷ r)) h2 ∙ append_assoc o1 (b ∷ []) (c ∷ d ∷ e ∷ r) ∙ ap (λ x. x ++ (b ∷ c ∷ d ∷ e ∷ r)) h1
+      ∙ append_assoc o (a ∷ []) (b ∷ c ∷ d ∷ e ∷ r),
+     grind only (ap length h1 ∙ length-append o (a ∷ []), ap length h2 ∙ length-append o1 (b ∷ []), ap length h3 ∙ length-append o2 (c ∷ []),
+       ap length h4 ∙ length-append o3 (d ∷ []), ap length h5 ∙ length-append o4 (e ∷ [])))
+
+pub kem-encode_d10-loop-i-init {𝓁} : kem-encode_d10-loop-i-init-goal {𝓁}
+kem-encode_d10-loop-i-init k = (omega, refl, omega, λ u. refl)
+
+pub kem-encode_d10-returns-clause-unnamed-2 {𝓁} : kem-encode_d10-returns-clause-unnamed-2-goal {𝓁}
+kem-encode_d10-returns-clause-unnamed-2 k = λ u.
+    let v = k.loop-i.invariant in
+    let i = k.loop-i.i in
+    let R = all_bits 10 (drop i (each (compress_q 10) k.args.p.now)) in
+    let z : 5 * (64 - i / 4) ≡ 0 = omega (v.0, v.1, k.loop-i-test.is) in
+    k.end-out ∙ sym (append-nil k.loop-i.out) ∙ ap (λ l. k.loop-i.out ++ l) (sym (ap (λ n. numbers 8 n R) z ∙ numbers-zero 8 R)) ∙ v.3 u
+
+pub kem-encode_d10-loop-i-preserved {𝓁} : kem-encode_d10-loop-i-preserved-goal {𝓁}
+kem-encode_d10-loop-i-preserved k =
+    let v = k.loop-i.invariant in
+    let i = k.loop-i.i in
+    let hi = k.loop-i-test.is in
+    let P = k.args.p.now in
+    let lp = k.ranges.p-length in
+    let i4 : k.saturating_add-i.result ≡ i + 4 = grind (k.saturating_add-i.ensures.value, hi) in
+    let C = each (compress_q 10) P in
+    let R = all_bits 10 (drop (i + 4) C) in
+    let n = 5 * (64 - (i + 4) / 4) in
+    let m = five-more k.loop-i.out k.borrow-push.new k.borrow-push-2.new k.borrow-push-3.new k.borrow-push-4.new k.borrow-push-5.new (numbers 8 n R) _ _ _ _ _
+      k.push.ensures.value k.push-2.ensures.value k.push-3.ensures.value k.push-4.ensures.value k.push-5.ensures.value in
+    (omega (i4, hi), omega (i4, v.1), omega (i4, v.2, m.1), λ u.
+      let at : (j c : ℕ) → j < 256 → get_elem? P j ≡ Some c → (c < Q) × (c ≡ get_or P j 0) = λ j c h e.
+        let g = elem-at P j c 0 e in (subst (λ z. z < Q) g (under-at Q P j u (omega (h, lp))), sym g) in
+      let c : (j : ℕ) → j < 256 → (get_or C j 0 ≡ compress_q 10 (get_or P j 0)) × (get_or C j 0 < 1024) = λ j h.
+        let g = each-at (compress_q 10) P j (omega (h, lp)) in (g, subst (λ z. z < 1024) (sym g) (compress-lt (get_or P j 0)).0) in
+      let h0 : i < 256 = omega (hi) in let h1 : i + 1 < 256 = omega (hi) in let h2 : i + 2 < 256 = omega (hi) in let h3 : i + 3 < 256 = omega (hi) in
+      let a0 = at i _ h0 k.element-p.is in let a1 = at (i + 1) _ h1 k.element-p-2.is in
+      let a2 = at (i + 2) _ h2 k.element-p-3.is in let a3 = at (i + 3) _ h3 k.element-p-4.is in
+      let c0 = c i h0 in let c1 = c (i + 1) h1 in let c2 = c (i + 2) h2 in let c3 = c (i + 3) h3 in
+      let e0 : k.compress_u16-c0.result ≡ get_or C i 0 = k.compress_u16-c0.ensures.value a0.0 (inl refl) ∙ ap (compress_q 10) a0.1 ∙ sym c0.0 in
+      let e1 : k.compress_u16-c1.result ≡ get_or C (i + 1) 0 = k.compress_u16-c1.ensures.value a1.0 (inl refl) ∙ ap (compress_q 10) a1.1 ∙ sym c1.0 in
+      let e2 : k.compress_u16-c2.result ≡ get_or C (i + 2) 0 = k.compress_u16-c2.ensures.value a2.0 (inl refl) ∙ ap (compress_q 10) a2.1 ∙ sym c2.0 in
+      let e3 : k.compress_u16-c3.result ≡ get_or C (i + 3) 0 = k.compress_u16-c3.ensures.value a3.0 (inl refl) ∙ ap (compress_q 10) a3.1 ∙ sym c3.0 in
+      let lc : length C ≡ 256 = length-each (compress_q 10) P ∙ lp in
+      let g : numbers 8 (5 * (64 - i / 4)) (all_bits 10 (drop i C)) ≡ _ =
+        ap₂ (λ n l. numbers 8 n (all_bits 10 l)) {x = 5 * (64 - i / 4)} {y = suc (suc (suc (suc (suc n))))} (omega (hi, v.1)) (drop4 C i (omega (lc, hi)))
+          ∙ ten-group n (get_or C i 0) (get_or C (i + 1) 0) (get_or C (i + 2) 0) (get_or C (i + 3) 0) (drop (i + 4) C) c0.1 c1.1 c2.1 c3.1 in
+      let bytes = ten-bytes k.compress_u16-c0.result k.compress_u16-c1.result k.compress_u16-c2.result k.compress_u16-c3.result
+        (subst (λ z. z < 1024) (sym e0) c0.1) (subst (λ z. z < 1024) (sym e1) c1.1) (subst (λ z. z < 1024) (sym e2) c2.1) (subst (λ z. z < 1024) (sym e3) c3.1) (numbers 8 n R) in
+      ap (λ q. k.borrow-push-5.new ++ numbers 8 (5 * (64 - q / 4)) (all_bits 10 (drop q C))) i4 ∙ m.0
+        ∙ ap (λ l. k.loop-i.out ++ l) (bytes ∙ grind only (e0, e1, e2, e3) ∙ sym g) ∙ v.3 u)
+
+pub kem-encode_d4-returns-clause-unnamed-2 {𝓁} : kem-encode_d4-returns-clause-unnamed-2-goal {𝓁}
+kem-encode_d4-returns-clause-unnamed-2 k = λ u.
+    let v = k.loop-i.invariant in
+    let i = k.loop-i.i in
+    let R = all_bits 4 (drop i (each (compress_q 4) k.args.p.now)) in
+    let z : 128 - i / 2 ≡ 0 = omega (v.0, v.1, k.loop-i-test.is) in
+    k.end-out ∙ sym (append-nil k.loop-i.out) ∙ ap (λ l. k.loop-i.out ++ l) (sym (ap (λ n. numbers 8 n R) z ∙ numbers-zero 8 R)) ∙ v.3 u
+
+pub kem-encode_d4-loop-i-preserved {𝓁} : kem-encode_d4-loop-i-preserved-goal {𝓁}
+kem-encode_d4-loop-i-preserved k =
+    let v = k.loop-i.invariant in
+    let i = k.loop-i.i in
+    let hi = k.loop-i-test.is in
+    let P = k.args.p.now in
+    let lp = k.ranges.p-length in
+    let i2 : k.saturating_add-i.result ≡ i + 2 = grind (k.saturating_add-i.ensures.value, hi) in
+    let C = each (compress_q 4) P in
+    let R = all_bits 4 (drop (i + 2) C) in
+    let n = 128 - (i + 2) / 2 in
+    let more = ap length k.push.ensures.value ∙ length-append k.loop-i.out _ in
+    (omega (i2, hi), omega (i2, v.1), omega (i2, v.2, more), λ u.
+      let h0 : i < 256 = omega (hi) in let h1 : i + 1 < 256 = omega (hi) in
+      let g0 = elem-at P i k.element-p.value 0 k.element-p.is in
+      let g1 = elem-at P (i + 1) k.element-p-2.value 0 k.element-p-2.is in
+      let c0 = each-at (compress_q 4) P i (omega (h0, lp)) in
+      let c1 = each-at (compress_q 4) P (i + 1) (omega (h1, lp)) in
+      let b0 : get_or C i 0 < 16 = subst (λ z. z < 16) (sym c0) (compress-lt (get_or P i 0)).1 in
+      let b1 : get_or C (i + 1) 0 < 16 = subst (λ z. z < 16) (sym c1) (compress-lt (get_or P (i + 1) 0)).1 in
+      let e0 : k.compress_u16.result ≡ get_or C i 0 =
+        k.compress_u16.ensures.value (subst (λ z. z < Q) g0 (under-at Q P i u (omega (h0, lp)))) (inr refl) ∙ ap (compress_q 4) (sym g0) ∙ sym c0 in
+      let e1 : k.compress_u16-2.result ≡ get_or C (i + 1) 0 =
+        k.compress_u16-2.ensures.value (subst (λ z. z < Q) g1 (under-at Q P (i + 1) u (omega (h1, lp)))) (inr refl) ∙ ap (compress_q 4) (sym g1) ∙ sym c1 in
+      let f0 : k.c0.result ≡ get_or C i 0 = k.c0.is ∙ bit_and-two-pow-sub-one 8 k.compress_u16.result ∙ omega (e0, b0) in
+      let f1 : k.c1.result ≡ get_or C (i + 1) 0 = k.c1.is ∙ bit_and-two-pow-sub-one 8 k.compress_u16-2.result ∙ omega (e1, b1) in
+      let lc : length C ≡ 256 = length-each (compress_q 4) P ∙ lp in
+      let x = get_or C i 0 in
+      let y = get_or C (i + 1) 0 in
+      let byte : bit_or (bit_and k.c0.result 15) (bit_and k.c1.result 15 * 2 ^ 4 % 2 ^ 8) ≡ x + y * 16 =
+        ap₂ (λ a b. bit_or (bit_and a 15) (bit_and b 15 * 2 ^ 4 % 2 ^ 8)) f0 f1
+          ∙ ap (λ a. bit_or a (bit_and y 15 * 2 ^ 4 % 2 ^ 8)) (bit_and-two-pow-sub-one 4 x ∙ omega (b0)) ∙ beside 4 4 x y (2 ^ 8) b0 omega ∙ omega (b1) in
+      let g : numbers 8 (128 - i / 2) (all_bits 4 (drop i C)) ≡ (x + y * 16) ∷ numbers 8 n R =
+        ap₂ (λ n l. numbers 8 n (all_bits 4 l)) {x = 128 - i / 2} {y = suc n} (omega (hi, v.1)) (drop2 C i (omega (lc, hi)))
+          ∙ four-group n x y (drop (i + 2) C) b0 b1 in
+      ap (λ q. k.borrow-push.new ++ numbers 8 (128 - q / 2) (all_bits 4 (drop q C))) i2
+        ∙ ap (λ o. o ++ numbers 8 n R) k.push.ensures.value ∙ append_assoc k.loop-i.out _ (numbers 8 n R)
+        ∙ ap (λ l. k.loop-i.out ++ l) (ap (λ b. b ∷ numbers 8 n R) byte ∙ sym g) ∙ v.3 u)
+
+-- Three bytes give two numbers of twelve bits.
+pub byte-group : (m x y z : ℕ) (r : List ℕ) → x < 256 → y < 256 → numbers 12 (suc (suc m)) (all_bits 8 (x ∷ y ∷ z ∷ r))
+    ≡ (x + 256 * (y % 16)) ∷ ((y / 16 + 16 * z) % 4096) ∷ numbers 12 m (all_bits 8 r)
+byte-group m x y z r hx hy =
+    let w = x + 256 * (y + 256 * z) in
+    let v0 : w % 4096 ≡ x + 256 * (y % 16) = omega (hx) in
+    let v1 : w / 4096 % 4096 ≡ (y / 16 + 16 * z) % 4096 = omega (hx, hy) in
+    ap (numbers 12 (suc (suc m))) (join3 x y z r hx hy) ∙ pair12 m w (all_bits 8 r) ∙ ap₂ (λ a b. a ∷ b ∷ numbers 12 m (all_bits 8 r)) v0 v1
+
+pub under-tail : (xs ys : List ℕ) → under Q (xs ++ ys) ≡ true → under Q ys ≡ true
+under-tail [] ys h = h
+under-tail (x ∷ r) ys h = under-tail r ys (under-head Q x (r ++ ys) h).1
+
+pub by-bool : (b : Bool) → (b ≡ true → ⊥) → b ≡ false
+by-bool true h = absurd (h refl)
+by-bool false h = refl
+
+pub not-under : (V : List ℕ) → (under Q V ≡ true → ⊥) → under Q V ≡ false
+not-under V h = by-bool (under Q V) h
+
+pub take-two : (out : List ℕ) (i a b : ℕ) → i + 1 < length out → take (i + 2) (set (set out i a) (i + 1) b) ≡ take i out ++ (a ∷ b ∷ [])
+take-two out i a b h =
+    let o1 = set out i a in
+    let l1 = length-set out i a in
+    let t1 : take (suc i) o1 ≡ take i out ++ (a ∷ []) = take-suc o1 i 0 (omega (h, l1)) ∙ ap₂ (λ l x. l ++ (x ∷ [])) (take-set_of_le i out i a omega) (get_or-set_same out i a 0 (omega (h))) in
+    let t2 : take (suc (suc i)) (set o1 (i + 1) b) ≡ take (suc i) o1 ++ (b ∷ []) =
+      take-suc (set o1 (i + 1) b) (suc i) 0 (omega (h, l1, length-set o1 (i + 1) b))
+        ∙ ap₂ (λ l x. l ++ (x ∷ [])) (take-set_of_le (suc i) o1 (i + 1) b omega) (ap (λ j. get_or (set o1 (i + 1) b) j 0) {x = suc i} {y = i + 1} omega ∙ get_or-set_same o1 (i + 1) b 0 (omega (h, l1))) in
+    ap (λ n. take n (set o1 (i + 1) b)) {x = i + 2} {y = suc (suc i)} omega ∙ t2 ∙ ap (λ l. l ++ (b ∷ [])) t1 ∙ append_assoc (take i out) (a ∷ []) (b ∷ [])
+
+pub kem-decode_12_checked-loop-i-init {𝓁} : kem-decode_12_checked-loop-i-init-goal {𝓁}
+kem-decode_12_checked-loop-i-init k = (0, omega, refl, omega, λ c h. (under-nil Q, refl))
+
+pub two-numbers : (src : List ℕ) (off m x y z : ℕ) → off + 384 ≤ length src → m < 128
+    → get_or src (off + 3 * m) 0 ≡ x → get_or src (off + 3 * m + 1) 0 ≡ y → get_or src (off + 3 * m + 2) 0 ≡ z → x < 256 → y < 256 → z < 256
+    → numbers 12 (2 * (128 - m)) (all_bits 8 (drop (3 * m) (take 384 (drop off src))))
+      ≡ (x + 256 * (y % 16)) ∷ (y / 16 + 16 * z) ∷ numbers 12 (2 * (128 - suc m)) (all_bits 8 (drop (3 * suc m) (take 384 (drop off src))))
+two-numbers src off m x y z h hm ex ey ez hx hy hz =
+    let D = drop off src in
+    let B = take 384 D in
+    let lb : length B ≡ 384 = length-take 384 D (omega (length-drop off src, h)) in
+    let at : (j q : ℕ) → j < 384 → off + j ≡ q → get_or B j 0 ≡ get_or src q 0 = λ j q l e.
+      get_or-take 384 D j 0 l ∙ get_or-drop off src j 0 ∙ ap (λ i. get_or src i 0) e in
+    let g0 = at (3 * m) (off + 3 * m) (omega (hm)) refl ∙ ex in
+    let g1 = at (3 * m + 1) (off + 3 * m + 1) (omega (hm)) omega ∙ ey in
+    let g2 = at (3 * m + 2) (off + 3 * m + 2) (omega (hm)) omega ∙ ez in
+    let n = 2 * (128 - suc m) in
+    let R = drop (3 * suc m) B in
+    let d : drop (3 * m) B ≡ x ∷ y ∷ z ∷ R = drop3 B (3 * m) (omega (lb, hm)) ∙ grind only (g0, g1, g2, ap (λ i. drop i B) {x = 3 * m + 3} {y = 3 * suc m} omega) in
+    ap₂ (λ n l. numbers 12 n (all_bits 8 l)) {x = 2 * (128 - m)} {y = suc (suc n)} (omega (hm)) d
+      ∙ byte-group n x y z R hx hy ∙ ap (λ v. (x + 256 * (y % 16)) ∷ v ∷ numbers 12 n (all_bits 8 R)) {x = (y / 16 + 16 * z) % 4096} {y = y / 16 + 16 * z} (omega (hy, hz))
+
+pub kem-decode_12_checked-loop-i-preserved {𝓁} : kem-decode_12_checked-loop-i-preserved-goal {𝓁}
+kem-decode_12_checked-loop-i-preserved k =
+    let v = k.loop-i.invariant in
+    let m = v.0 in
+    let src = k.args.src.now in
+    let off = k.args.off in
+    let out = k.loop-i.out in
+    let i = k.loop-i.i in
+    let p = k.loop-i.p in
+    let hi = k.if-i-lt255.is in
+    let hm : m < 128 = omega (hi, v.2) in
+    let big = k.len-then-i-lt255.ensures.value in
+    let hp : p + 2 < length src = grind only (k.saturating_add-then-i-lt255.ensures.value, big, k.if-saturating_add-len-then-i-lt255.is, k.target-width, k.len-then-i-lt255.range) in
+    let p1 : k.saturating_add-then-saturating_add-len.result ≡ p + 1 = grind only (k.saturating_add-then-saturating_add-len.ensures.value, hp, big, k.len-then-i-lt255.range, k.target-width) in
+    let p1' : k.saturating_add-then-saturating_add-len-2.result ≡ p + 1 = grind only (k.saturating_add-then-saturating_add-len-2.ensures.value, hp, big, k.len-then-i-lt255.range, k.target-width) in
+    let p2 : k.saturating_add-then-saturating_add-len-3.result ≡ p + 2 = grind only (k.saturating_add-then-saturating_add-len-3.ensures.value, hp, big, k.len-then-i-lt255.range, k.target-width) in
+    let p3 : k.saturating_add-p.result ≡ p + 3 = grind only (k.saturating_add-p.ensures.value, hp, big, k.len-then-i-lt255.range, k.target-width) in
+    let i2 : k.saturating_add-i.result ≡ i + 2 = grind (k.saturating_add-i.ensures.value, hi) in
+    (suc m, hm, omega (i2, v.2), omega (p3, v.3), λ c h.
+      let w = v.4 c h in
+      let x = get_or src p 0 in
+      let y = get_or src (p + 1) 0 in
+      let z = get_or src (p + 2) 0 in
+      let ex : k.element-src.value ≡ x = sym (elem-at src p k.element-src.value 0 k.element-src.is) in
+      let ey : k.element-src-2.value ≡ y = sym (elem-at src k.saturating_add-then-saturating_add-len.result k.element-src-2.value 0 k.element-src-2.is) ∙ ap (λ j. get_or src j 0) p1 in
+      let ey' : k.element-src-3.value ≡ y = sym (elem-at src k.saturating_add-then-saturating_add-len-2.result k.element-src-3.value 0 k.element-src-3.is) ∙ ap (λ j. get_or src j 0) p1' in
+      let ez : k.element-src-4.value ≡ z = sym (elem-at src k.saturating_add-then-saturating_add-len-3.result k.element-src-4.value 0 k.element-src-4.is) ∙ ap (λ j. get_or src j 0) p2 in
+      let hx = subst (λ v. v < 256) ex k.ranges-src.value in
+      let hy = subst (λ v. v < 256) ey k.ranges-src-2.value in
+      let hz = subst (λ v. v < 256) ez k.ranges-src-4.value in
+      let a : k.a.result ≡ x + 256 * (y % 16) = k.a.is ∙ ap₂ (λ a b. bit_or a (bit_and b 15 * 2 ^ 8 % 2 ^ 16)) ex ey ∙ above x y hx hy in
+      let b : k.b.result ≡ y / 16 + 16 * z = k.b.is ∙ ap₂ (λ b c. bit_or (b / 2 ^ 4) (c * 2 ^ 4 % 2 ^ 16)) ey' ez ∙ below y z hy hz in
+      let N = numbers 12 (2 * (128 - suc m)) (all_bits 8 (drop (3 * suc m) (take 384 (drop off src)))) in
+      let g : numbers 12 (2 * (128 - m)) (all_bits 8 (drop (3 * m) (take 384 (drop off src)))) ≡ k.a.result ∷ k.b.result ∷ N =
+        two-numbers src off m x y z h hm (ap (λ j. get_or src j 0) (sym v.3)) (ap (λ j. get_or src (j + 1) 0) (sym v.3)) (ap (λ j. get_or src (j + 2) 0) (sym v.3)) hx hy hz
+          ∙ ap₂ (λ a b. a ∷ b ∷ N) (sym a) (sym b) in
+      let few : (k.a.result < Q) × (k.b.result < Q) = elim k.not-then-check_mod.branch [
+          inl f ↦ absurd (grind only (f.if-check_mod.is, c))
+        | inr f ↦ (f.if-a.is, f.if-b.is) ] in
+      let t : take k.saturating_add-i.result (set (set out i k.a.result) (i + 1) k.b.result) ≡ take i out ++ (k.a.result ∷ k.b.result ∷ []) =
+        ap (λ n. take n (set (set out i k.a.result) (i + 1) k.b.result)) i2 ∙ take-two out i k.a.result k.b.result (omega (hi, k.ranges-loop-i.out-length)) in
+      (ap (under Q) t ∙ under-append Q (take i out) (k.a.result ∷ k.b.result ∷ []) w.0 (under-more Q k.a.result (k.b.result ∷ []) few.0 (under-more Q k.b.result [] few.1 (under-nil Q))),
+        ap (λ l. l ++ N) t ∙ append_assoc (take i out) (k.a.result ∷ k.b.result ∷ []) N ∙ ap (λ l. take i out ++ l) (sym g) ∙ w.1))
+
+pub kem-decode_12_checked-returns-then-b {𝓁} : kem-decode_12_checked-returns-then-b-goal {𝓁}
+kem-decode_12_checked-returns-then-b k = λ c h.
+    let v = k.loop-i.invariant in
+    let m = v.0 in
+    let src = k.args.src.now in
+    let off = k.args.off in
+    let out = k.loop-i.out in
+    let i = k.loop-i.i in
+    let p = k.loop-i.p in
+    let hi = k.if-i-lt255.is in
+    let hm : m < 128 = omega (hi, v.2) in
+    let big = k.len-then-i-lt255.ensures.value in
+    let hp : p + 2 < length src = omega (v.3, hm, h) in
+    let p1 : k.saturating_add-then-saturating_add-len.result ≡ p + 1 = grind only (k.saturating_add-then-saturating_add-len.ensures.value, hp, big, k.len-then-i-lt255.range, k.target-width) in
+    let p1' : k.saturating_add-then-saturating_add-len-2.result ≡ p + 1 = grind only (k.saturating_add-then-saturating_add-len-2.ensures.value, hp, big, k.len-then-i-lt255.range, k.target-width) in
+    let p2 : k.saturating_add-then-saturating_add-len-3.result ≡ p + 2 = grind only (k.saturating_add-then-saturating_add-len-3.ensures.value, hp, big, k.len-then-i-lt255.range, k.target-width) in
+    let w = v.4 c h in
+    let x = get_or src p 0 in
+    let y = get_or src (p + 1) 0 in
+    let z = get_or src (p + 2) 0 in
+    let ex : k.element-src.value ≡ x = sym (elem-at src p k.element-src.value 0 k.element-src.is) in
+    let ey : k.element-src-2.value ≡ y = sym (elem-at src k.saturating_add-then-saturating_add-len.result k.element-src-2.value 0 k.element-src-2.is) ∙ ap (λ j. get_or src j 0) p1 in
+    let ey' : k.element-src-3.value ≡ y = sym (elem-at src k.saturating_add-then-saturating_add-len-2.result k.element-src-3.value 0 k.element-src-3.is) ∙ ap (λ j. get_or src j 0) p1' in
+    let ez : k.element-src-4.value ≡ z = sym (elem-at src k.saturating_add-then-saturating_add-len-3.result k.element-src-4.value 0 k.element-src-4.is) ∙ ap (λ j. get_or src j 0) p2 in
+    let hx = subst (λ v. v < 256) ex k.ranges-src.value in
+    let hy = subst (λ v. v < 256) ey k.ranges-src-2.value in
+    let hz = subst (λ v. v < 256) ez k.ranges-src-4.value in
+    let a : k.a.result ≡ x + 256 * (y % 16) = k.a.is ∙ ap₂ (λ a b. bit_or a (bit_and b 15 * 2 ^ 8 % 2 ^ 16)) ex ey ∙ above x y hx hy in
+    let b : k.b.result ≡ y / 16 + 16 * z = k.b.is ∙ ap₂ (λ b c. bit_or (b / 2 ^ 4) (c * 2 ^ 4 % 2 ^ 16)) ey' ez ∙ below y z hy hz in
+    let N = numbers 12 (2 * (128 - suc m)) (all_bits 8 (drop (3 * suc m) (take 384 (drop off src)))) in
+    let g : numbers 12 (2 * (128 - m)) (all_bits 8 (drop (3 * m) (take 384 (drop off src)))) ≡ k.a.result ∷ k.b.result ∷ N =
+      two-numbers src off m x y z h hm (ap (λ j. get_or src j 0) (sym v.3)) (ap (λ j. get_or src (j + 1) 0) (sym v.3)) (ap (λ j. get_or src (j + 2) 0) (sym v.3)) hx hy hz
+        ∙ ap₂ (λ a b. a ∷ b ∷ N) (sym a) (sym b) in
+    let V = byte_decode 12 (take 384 (drop off src)) in
+    let f : under Q V ≡ false = not-under V (λ u.
+      let t = under-tail (take i out) (k.a.result ∷ k.b.result ∷ N) (ap (under Q) (ap (λ l. take i out ++ l) (sym g) ∙ w.1) ∙ u) in
+      let t1 = under-head Q k.a.result (k.b.result ∷ N) t in
+      let t2 = under-head Q k.b.result N t1.1 in
+      elim k.after-if-a.branch [ inl q ↦ absurd (omega (q.if-a.is, t1.0)) | inr q ↦ absurd (omega (q.if-b.is, t2.0)) ]) in
+    ap (λ b. cond b (Some V) None) (sym f)
+
+pub kem-decode_12_checked-returns {𝓁} : kem-decode_12_checked-returns-goal {𝓁}
+kem-decode_12_checked-returns k = λ c h.
+    let v = k.loop-i.invariant in
+    let m = v.0 in
+    let src = k.args.src.now in
+    let out = k.loop-i.out in
+    let B = take 384 (drop k.args.off src) in
+    let V = byte_decode 12 B in
+    let w = v.4 c h in
+    let e : m ≡ 128 = elim k.not-then-i-lt255.branch [
+        inl q ↦ omega (q.if-i-lt255.is, v.1, v.2)
+      | inr q ↦
+        let hm : m < 128 = omega (q.if-i-lt255.is, v.2) in
+        let hp : k.loop-i.p + 2 < length src = omega (v.3, hm, h) in
+        absurd (omega (hp, q.len-then-i-lt255.ensures.value, q.if-saturating_add-len-then-i-lt255.is, q.saturating_add-then-i-lt255.ensures.bounds)) ] in
+    let R = all_bits 8 (drop (3 * m) B) in
+    let z : 2 * (128 - m) ≡ 0 = omega (e) in
+    let t : take k.loop-i.i out ≡ out = take_of_length-le out (omega (v.2, e, k.ranges-loop-i.out-length)) in
+    let o : out ≡ V = sym (append-nil out) ∙ ap₂ (λ a b. a ++ b) (sym t) (sym (ap (λ n. numbers 12 n R) z ∙ numbers-zero 12 R)) ∙ w.1 in
+    let u : under Q V ≡ true = ap (under Q) (sym o ∙ sym t) ∙ w.0 in
+    ap Some o ∙ ap (λ b. cond b (Some V) None) (sym u)

@@ -10,7 +10,8 @@ from Prim.Native.Nat use suc
 from Rattle.rattle_tls_mlkem.specs use
     theta_c, theta_d, theta_apply, rho_pi_steps, chi_steps, keccak_rounds,
     xor_bytes, absorb_blocks, squeeze_bytes, squeeze_blocks,
-    Q, under, blockwise, plus_z, less_z, sum_z, gap_z, qmul, ntt, ntt_left, inv_left, up_zetas, down_zetas, fly
+    Q, under, blockwise, plus_z, less_z, sum_z, gap_z, qmul, ntt, ntt_left, inv_left, up_zetas, down_zetas, fly,
+    qadd, mul_ntts, draws, picked, half_byte, numbers, all_bits, each, compress_q, byte_encode, byte_decode
 from Rattle.rattle_tls_mlkem.crate.given use
     keccak-keccak_theta_c-given,
     keccak-keccak_theta_d-given,
@@ -98,13 +99,19 @@ kem-encode_12 = record {
 abbrev pub kem-encode_d10 {𝓁} : kem-encode_d10-given {𝓁, _}
 kem-encode_d10 = record {
     loop-i = λ now. (now.i ≤ 256) × (now.i % 4 ≡ 0)
-        × (4 * length now.out.old ≡ 4 * length now.args.out.old + 5 * now.i);
+        × (4 * length now.out.old ≡ 4 * length now.args.out.old + 5 * now.i)
+        × (under Q now.args.p.now ≡ true
+          → now.out.old ++ numbers 8 (5 * (64 - now.i / 4)) (all_bits 10 (drop now.i (each (compress_q 10) now.args.p.now)))
+            ≡ now.args.out.old ++ byte_encode 10 (each (compress_q 10) now.args.p.now));
 }
 
 abbrev pub kem-encode_d4 {𝓁} : kem-encode_d4-given {𝓁, _}
 kem-encode_d4 = record {
     loop-i = λ now. (now.i ≤ 256) × (now.i % 2 ≡ 0)
-        × (2 * length now.out.old ≡ 2 * length now.args.out.old + now.i);
+        × (2 * length now.out.old ≡ 2 * length now.args.out.old + now.i)
+        × (under Q now.args.p.now ≡ true
+          → now.out.old ++ numbers 8 (128 - now.i / 2) (all_bits 4 (drop now.i (each (compress_q 4) now.args.p.now)))
+            ≡ now.args.out.old ++ byte_encode 4 (each (compress_q 4) now.args.p.now));
 }
 
 abbrev pub kem-kpke_encrypt {𝓁} : kem-kpke_encrypt-given {𝓁, _}
@@ -149,13 +156,22 @@ kem-inv_ntt = record {
 }
 
 abbrev pub kem-poly_mul_acc {𝓁} : kem-poly_mul_acc-given {𝓁, _}
-kem-poly_mul_acc = record { loop-i = λ now. now.i ≤ 128; }
+kem-poly_mul_acc = record { loop-i = λ now. (now.i ≤ 128)
+    × (under Q now.args.acc.old ≡ true → under Q now.args.a.now ≡ true → under Q now.args.b.now ≡ true → (under Q now.acc.old ≡ true)
+      × ((t : ℕ) → get_or now.acc.old t 0 ≡ cond (ltb t (2 * now.i)) (qadd (get_or now.args.acc.old t 0) (get_or (mul_ntts now.args.a.now now.args.b.now) t 0)) (get_or now.args.acc.old t 0))); }
 
 abbrev pub kem-sample_ntt {𝓁} : kem-sample_ntt-given {𝓁, _}
-kem-sample_ntt = record { loop-n = λ now. now.n ≤ 256; }
+kem-sample_ntt = record { loop-n = λ now. (now.n ≤ 256) × (under Q now.out ≡ true)
+    × (take now.n now.out ++ picked (256 - now.n) (draws (drop now.pos now.xof)) ≡ picked 256 (draws now.xof)); }
 
 abbrev pub kem-sample_cbd2 {𝓁} : kem-sample_cbd2-given {𝓁, _}
-kem-sample_cbd2 = record { loop-i = λ now. now.i ≤ 256; }
+kem-sample_cbd2 = record { loop-i = λ now. (now.i ≤ 256) × (under Q now.out ≡ true)
+    × ((t : ℕ) → t < now.i → get_or now.out t 0 ≡ half_byte now.b t); }
 
 abbrev pub kem-decode_12_checked {𝓁} : kem-decode_12_checked-given {𝓁, _}
-kem-decode_12_checked = record { loop-i = λ now. now.i ≤ 256; }
+kem-decode_12_checked = record {
+    loop-i = λ now. (m : ℕ) × (m ≤ 128) × (now.i ≡ 2 * m) × (now.p ≡ now.args.off + 3 * m)
+        × (now.args.check_mod ≡ true → now.args.off + 384 ≤ length now.args.src.now → (under Q (take now.i now.out) ≡ true)
+          × (take now.i now.out ++ numbers 12 (2 * (128 - m)) (all_bits 8 (drop (3 * m) (take 384 (drop now.args.off now.args.src.now))))
+              ≡ byte_decode 12 (take 384 (drop now.args.off now.args.src.now))));
+}

@@ -1,0 +1,107 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Algorithms 11 and 12, added to what the accumulator holds.
+from RattleGenerated.Prelude use ThisTarget
+mod Products ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    ◌⊎◌, ◌≢◌, true, cond, ltb, inl, inr, List, ℕ, refl, length, ◌<◌, ◌≡◌, ◌/◌, ◌-◌, ◌+◌, ◌*◌, ◌%◌, ◌≤◌
+from std.Path use ap, ap₂, sym, subst, ◌∙◌
+from native.List use get_or, set, length-set, get_or-set_same, get_or-set-ne, ext_get_or
+from native.Nat use add-mod, mod-mul-mod
+from Rattle.rattle_tls_mlkem.specs use Q, under, both, qadd, qmul, GAMMAS, base0, base1, mul_ntts
+from Rattle.rattle_tls_mlkem.crate.needs use kem-poly_mul_acc-loop-i-preserved-goal, kem-poly_mul_acc-returns-goal
+from Rattle.rattle_tls_mlkem.crate.proofs.Poly use elem-at, under-at, under-set, products-at, length-products, both-at, length-both
+
+pub gammas-under : under Q GAMMAS ≡ true
+unfolding Rattle.rattle_tls_mlkem.specs.under
+gammas-under = refl
+
+pub sum-0 : (a b c d g : ℕ) → qadd (qmul a b) (qmul (qmul c d) g) ≡ base0 a c b d g
+sum-0 a b c d g = ap (λ x. (a * b % Q + x) % Q) (mod-mul-mod (c * d) g Q) ∙ sym (add-mod (a * b) (c * d * g) Q)
+
+pub sum-1 : (a b c d : ℕ) → qadd (qmul a d) (qmul c b) ≡ base1 a c b d
+sum-1 a b c d = sym (add-mod (a * d) (c * b) Q)
+
+pub length-mul : (a b : List ℕ) → length a ≡ 256 → length b ≡ 256 → length (mul_ntts a b) ≡ 256
+length-mul a b la lb = length-products GAMMAS a b la lb
+
+pub kem-poly_mul_acc-returns {𝓁} : kem-poly_mul_acc-returns-goal {𝓁}
+kem-poly_mul_acc-returns k = λ u v w.
+    let r = k.loop-i.invariant.1 u v w in
+    let a = k.args.a.now in
+    let b = k.args.b.now in
+    let c = k.args.acc.old in
+    let lc = k.ranges.acc-length in
+    let l = k.ranges-loop-i.acc-length in
+    let M = mul_ntts a b in
+    let lm = length-mul a b k.ranges.a-length k.ranges.b-length in
+    let e : k.loop-i.acc ≡ both qadd c M = ext_get_or 0 k.loop-i.acc (both qadd c M) (l ∙ sym (length-both qadd c M (lc ∙ sym lm) ∙ lc)) (λ t h.
+      r.1 t ∙ grind only (h, l, k.loop-i-test.is) ∙ sym (both-at qadd c M t (omega (h, l, lc)) (omega (h, l, lm)))) in
+    (k.end-acc ∙ e, ap (under Q) k.end-acc ∙ r.0)
+
+pub kem-poly_mul_acc-loop-i-preserved {𝓁} : kem-poly_mul_acc-loop-i-preserved-goal {𝓁}
+kem-poly_mul_acc-loop-i-preserved k =
+    let i = k.loop-i.i in
+    let hi = k.loop-i-test.is in
+    (omega (k.i.is, hi), λ u v w.
+    let r = k.loop-i.invariant.1 u v w in
+    let a = k.args.a.now in
+    let b = k.args.b.now in
+    let c = k.args.acc.old in
+    let A = k.loop-i.acc in
+    let lc = k.ranges.acc-length in
+    let la = k.ranges-loop-i.acc-length in
+    let p0 : k.i0.result ≡ 2 * i = omega (k.i0.is) in
+    let p1 : k.i1.result ≡ 2 * i + 1 = omega (k.i1.is, p0) in
+    let a0 = get_or a (2 * i) 0 in
+    let a1 = get_or a (2 * i + 1) 0 in
+    let b0 = get_or b (2 * i) 0 in
+    let b1 = get_or b (2 * i + 1) 0 in
+    let g = get_or GAMMAS i 0 in
+    let x = get_or c (2 * i) 0 in
+    let y = get_or c (2 * i + 1) 0 in
+    let ea0 : k.element-a.value ≡ a0 = sym (elem-at a k.i0.result k.element-a.value 0 k.element-a.is) ∙ ap (λ j. get_or a j 0) p0 in
+    let ea1 : k.element-a-2.value ≡ a1 = sym (elem-at a k.i1.result k.element-a-2.value 0 k.element-a-2.is) ∙ ap (λ j. get_or a j 0) p1 in
+    let eb0 : k.element-b.value ≡ b0 = sym (elem-at b k.i0.result k.element-b.value 0 k.element-b.is) ∙ ap (λ j. get_or b j 0) p0 in
+    let eb1 : k.element-b-2.value ≡ b1 = sym (elem-at b k.i1.result k.element-b-2.value 0 k.element-b-2.is) ∙ ap (λ j. get_or b j 0) p1 in
+    let eg : k.element-value.value ≡ g = sym (elem-at GAMMAS i k.element-value.value 0 k.element-value.is) in
+    let qa0 : k.element-a.value < Q = subst (λ z. z < Q) (sym ea0) (under-at Q a (2 * i) v (omega (hi, k.ranges.a-length))) in
+    let qa1 : k.element-a-2.value < Q = subst (λ z. z < Q) (sym ea1) (under-at Q a (2 * i + 1) v (omega (hi, k.ranges.a-length))) in
+    let qb0 : k.element-b.value < Q = subst (λ z. z < Q) (sym eb0) (under-at Q b (2 * i) w (omega (hi, k.ranges.b-length))) in
+    let qb1 : k.element-b-2.value < Q = subst (λ z. z < Q) (sym eb1) (under-at Q b (2 * i + 1) w (omega (hi, k.ranges.b-length))) in
+    let qg : k.element-value.value < Q = subst (λ z. z < Q) (sym eg) (under-at Q GAMMAS i gammas-under hi) in
+    let low : (m n : ℕ) → qmul m n < Q = λ m n. omega in
+    let sum : (m n : ℕ) → qadd m n < Q = λ m n. omega in
+    let at : (z m : ℕ) → z ≡ m → m < Q → z < Q = λ z m e l. subst (λ z. z < Q) (sym e) l in
+    let m1 : k.mul_q.result ≡ qmul a0 b0 = k.mul_q.ensures.value qa0 qb0 ∙ ap₂ qmul ea0 eb0 in
+    let m2 : k.mul_q-2.result ≡ qmul a1 b1 = k.mul_q-2.ensures.value qa1 qb1 ∙ ap₂ qmul ea1 eb1 in
+    let m3 : k.mul_q-3.result ≡ qmul (qmul a1 b1) g = k.mul_q-3.ensures.value (at _ _ m2 (low a1 b1)) qg ∙ ap₂ qmul m2 eg in
+    let m4 : k.mul_q-4.result ≡ qmul a0 b1 = k.mul_q-4.ensures.value qa0 qb1 ∙ ap₂ qmul ea0 eb1 in
+    let m5 : k.mul_q-5.result ≡ qmul a1 b0 = k.mul_q-5.ensures.value qa1 qb0 ∙ ap₂ qmul ea1 eb0 in
+    let c0 : k.add_q-c0.result ≡ base0 a0 a1 b0 b1 g = k.add_q-c0.ensures.value (at _ _ m1 (low a0 b0)) (at _ _ m3 (low (qmul a1 b1) g)) ∙ ap₂ qadd m1 m3 ∙ sum-0 a0 b0 a1 b1 g in
+    let c1 : k.add_q-c1.result ≡ base1 a0 a1 b0 b1 = k.add_q-c1.ensures.value (at _ _ m4 (low a0 b1)) (at _ _ m5 (low a1 b0)) ∙ ap₂ qadd m4 m5 ∙ sum-1 a0 b0 a1 b1 in
+    let P = products-at GAMMAS a b i k.ranges.a-length k.ranges.b-length hi in
+    let M = mul_ntts a b in
+    let d0 : k.add_q-c0.result ≡ get_or M (2 * i) 0 = c0 ∙ sym P.0 in
+    let d1 : k.add_q-c1.result ≡ get_or M (2 * i + 1) 0 = c1 ∙ sym P.1 in
+    let q0 : k.add_q-c0.result < Q = at _ _ c0 omega in
+    let q1 : k.add_q-c1.result < Q = at _ _ c1 omega in
+    let qx : x < Q = under-at Q c (2 * i) u (omega (lc, hi)) in
+    let qy : y < Q = under-at Q c (2 * i + 1) u (omega (lc, hi)) in
+    let ex : k.element-acc.value ≡ x = sym (elem-at A k.i0.result k.element-acc.value 0 k.element-acc.is) ∙ ap (λ j. get_or A j 0) p0 ∙ r.1 (2 * i) ∙ grind only in
+    let s0 : k.add_q-acc.result ≡ qadd x (get_or M (2 * i) 0) = k.add_q-acc.ensures.value (at _ _ ex qx) q0 ∙ ap₂ qadd ex d0 in
+    let ey : k.element-acc-2.value ≡ y = sym (elem-at (set A k.i0.result k.add_q-acc.result) k.i1.result k.element-acc-2.value 0 k.element-acc-2.is)
+      ∙ get_or-set-ne A k.i0.result k.i1.result k.add_q-acc.result 0 (omega (p0, p1)) ∙ ap (λ j. get_or A j 0) p1 ∙ r.1 (2 * i + 1) ∙ grind only in
+    let s1 : k.add_q-acc-2.result ≡ qadd y (get_or M (2 * i + 1) 0) = k.add_q-acc-2.ensures.value (at _ _ ey qy) q1 ∙ ap₂ qadd ey d1 in
+    let B = set A k.i0.result k.add_q-acc.result in
+    (under-set Q k.i1.result k.add_q-acc-2.result B (under-set Q k.i0.result k.add_q-acc.result A r.0 (at _ _ s0 (sum x (get_or M (2 * i) 0)))) (at _ _ s1 (sum y (get_or M (2 * i + 1) 0))),
+      λ t.
+        let cases : (t ≡ 2 * i) ⊎ ((t ≡ 2 * i + 1) ⊎ ((t ≢ 2 * i) × (t ≢ 2 * i + 1))) = omega in
+        elim cases [
+            inl e ↦ get_or-set-ne B k.i1.result t k.add_q-acc-2.result 0 (omega (p1, e)) ∙ ap (λ j. get_or B j 0) (e ∙ sym p0)
+              ∙ get_or-set_same A k.i0.result k.add_q-acc.result 0 (omega (la, p0, hi)) ∙ s0 ∙ grind only (e, k.i.is)
+          | inr c2 ↦ elim c2 [
+              inl e ↦ ap (λ j. get_or (set B k.i1.result k.add_q-acc-2.result) j 0) (e ∙ sym p1)
+                ∙ get_or-set_same B k.i1.result k.add_q-acc-2.result 0 (grind only (length-set, la, p1, hi)) ∙ s1 ∙ grind only (e, k.i.is)
+            | inr n ↦ get_or-set-ne B k.i1.result t k.add_q-acc-2.result 0 (omega (p1, n.1)) ∙ get_or-set-ne A k.i0.result t k.add_q-acc.result 0 (omega (p0, n.0))
+                ∙ r.1 t ∙ grind only (n.0, n.1, k.i.is) ] ]))

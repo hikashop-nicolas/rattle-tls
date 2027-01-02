@@ -1,0 +1,259 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Algorithms 7 and 8: three bytes give two draws, and half a byte one coefficient.
+from RattleGenerated.Prelude use ThisTarget
+mod Sampling ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, zero, bit_and, bit_or
+from RattleGenerated.Prelude use
+    ◌⊎◌, ◌≢◌, ◌&&◌, Bool, true, false, cond, eqb, leb, ltb, inl, inr, List, ℕ, [], refl, length, take, drop,
+    ◌<◌, ◌∷◌, ◌≡◌, ◌/◌, ◌-◌, ◌+◌, ◌*◌, ◌%◌, ◌^◌, ◌++◌, ◌≤◌
+from std.Path use ap, ap₂, sym, subst, ◌∙◌
+from std.List use append_assoc, append-nil
+from native.List use get_or, set, replicate, take-set_of_le, length-set, length-append, get_or-set_same, get_or-set-ne, ext_get_or, take-suc, drop-eq-get_or-cons, drop-drop,
+    get_or-take, length-drop, take_of_length-le, get_or-eq_default
+from native.Bits use bit_and-two-pow-sub-one, mul-two-pow-bit_or, bit_or_comm
+from Rattle.rattle_tls_mlkem.specs use Q, under, qsub, draws, picked, ones, cbd_from, all_bits, bits, shake128, shake256, noise, half_byte, four_bits
+from Rattle.rattle_tls_mlkem.crate.needs use
+    kem-sample_ntt-loop-n-init-goal, kem-sample_ntt-loop-n-preserved-goal, kem-sample_ntt-returns-goal,
+    kem-sample_cbd2-loop-i-init-goal, kem-sample_cbd2-loop-i-preserved-goal, kem-sample_cbd2-returns-goal
+from Rattle.rattle_tls_mlkem.crate.proofs.Poly use elem-at, under-nil, under-cons, under-more, under-set, under-zeros, length-take
+from Rattle.rattle_tls_mlkem.crate.proofs.Bits use all-cons, byte-bits
+from Rattle.rattle_tls_mlkem.crate.proofs.Keccak use length-sponge
+
+-- Algorithm 7.
+pub draws-three : (a b c : ℕ) (r : List ℕ) → draws (a ∷ b ∷ c ∷ r) ≡ (a + 256 * (b % 16)) ∷ (b / 16 + 16 * c) ∷ draws r
+unfolding Rattle.rattle_tls_mlkem.specs.draws
+draws-three a b c r = refl
+
+pub draws-short : (l : List ℕ) → length l < 3 → draws l ≡ []
+unfolding Rattle.rattle_tls_mlkem.specs.draws
+draws-short [] h = refl
+draws-short (a ∷ []) h = refl
+draws-short (a ∷ b ∷ []) h = refl
+draws-short (a ∷ b ∷ c ∷ r) h = grind (h)
+
+pub picked-none : (ds : List ℕ) → picked 0 ds ≡ []
+unfolding Rattle.rattle_tls_mlkem.specs.picked
+picked-none ds = refl
+
+pub picked-end : (n : ℕ) → picked n [] ≡ []
+unfolding Rattle.rattle_tls_mlkem.specs.picked
+picked-end zero = refl
+picked-end (suc n) = refl
+
+pub picked-suc : (n d : ℕ) (ds : List ℕ) → picked (suc n) (d ∷ ds) ≡ cond (ltb d Q) (d ∷ picked n ds) (picked (suc n) ds)
+unfolding Rattle.rattle_tls_mlkem.specs.picked
+picked-suc n d ds = refl
+
+pub under-picked : (n : ℕ) (ds : List ℕ) → under Q (picked n ds) ≡ true
+under-picked zero ds = ap (under Q) (picked-none ds) ∙ under-nil Q
+under-picked (suc n) [] = ap (under Q) (picked-end (suc n)) ∙ under-nil Q
+under-picked (suc n) (d ∷ ds) = grind (picked-suc n d ds, under-picked n ds, under-picked (suc n) ds, under-cons Q d (picked n ds))
+
+-- Algorithm 8.
+pub ones-two : (a b : ℕ) → ones (a ∷ b ∷ []) ≡ a + b
+unfolding Rattle.rattle_tls_mlkem.specs.ones
+ones-two a b = grind
+
+pub cbd-zero : (e : ℕ) (b : List ℕ) → cbd_from e 0 b ≡ []
+unfolding Rattle.rattle_tls_mlkem.specs.cbd_from
+cbd-zero e b = refl
+
+pub cbd-suc : (e n : ℕ) (b : List ℕ) → cbd_from e (suc n) b ≡ qsub (ones (take e b)) (ones (take e (drop e b))) ∷ cbd_from e n (drop e (drop e b))
+unfolding Rattle.rattle_tls_mlkem.specs.cbd_from
+cbd-suc e n b = refl
+
+pub cbd-four : (n a b c d : ℕ) (r : List ℕ) → cbd_from 2 (suc n) (a ∷ b ∷ c ∷ d ∷ r) ≡ qsub (a + b) (c + d) ∷ cbd_from 2 n r
+cbd-four n a b c d r = cbd-suc 2 n (a ∷ b ∷ c ∷ d ∷ r) ∙ grind (ones-two a b, ones-two c d)
+
+pub length-cbd : (e n : ℕ) (b : List ℕ) → length (cbd_from e n b) ≡ n
+length-cbd e zero b = ap length (cbd-zero e b)
+length-cbd e (suc n) b = ap length (cbd-suc e n b) ∙ ap suc (length-cbd e n (drop e (drop e b)))
+
+pub under-cbd : (e n : ℕ) (b : List ℕ) → under Q (cbd_from e n b) ≡ true
+under-cbd e zero b = ap (under Q) (cbd-zero e b) ∙ under-nil Q
+under-cbd e (suc n) b = ap (under Q) (cbd-suc e n b)
+    ∙ under-more Q (qsub (ones (take e b)) (ones (take e (drop e b)))) (cbd_from e n (drop e (drop e b))) grind (under-cbd e n (drop e (drop e b)))
+
+-- One byte gives two numbers.
+pub cbd-byte : (n x : ℕ) (r : List ℕ) → cbd_from 2 (suc (suc n)) (all_bits 8 (x ∷ r))
+    ≡ qsub (x % 2 + x / 2 % 2) (x / 4 % 2 + x / 8 % 2) ∷ qsub (x / 16 % 2 + x / 32 % 2) (x / 64 % 2 + x / 128 % 2) ∷ cbd_from 2 n (all_bits 8 r)
+cbd-byte n x r =
+    let l : all_bits 8 (x ∷ r) ≡ (x % 2) ∷ (x / 2 % 2) ∷ (x / 4 % 2) ∷ (x / 8 % 2) ∷ (x / 16 % 2) ∷ (x / 32 % 2) ∷ (x / 64 % 2) ∷ (x / 128 % 2) ∷ all_bits 8 r =
+      all-cons 8 x r ∙ ap (λ l. l ++ all_bits 8 r) (byte-bits x) in
+    ap (cbd_from 2 (suc (suc n))) l
+      ∙ cbd-four (suc n) (x % 2) (x / 2 % 2) (x / 4 % 2) (x / 8 % 2) ((x / 16 % 2) ∷ (x / 32 % 2) ∷ (x / 64 % 2) ∷ (x / 128 % 2) ∷ all_bits 8 r)
+      ∙ ap (λ l. qsub (x % 2 + x / 2 % 2) (x / 4 % 2 + x / 8 % 2) ∷ l) (cbd-four n (x / 16 % 2) (x / 32 % 2) (x / 64 % 2) (x / 128 % 2) (all_bits 8 r))
+
+-- A byte, and four bits of another above or below it.
+pub above : (a b : ℕ) → a < 256 → b < 256 → bit_or a (bit_and b 15 * 2 ^ 8 % 2 ^ 16) ≡ a + 256 * (b % 16)
+above a b h g =
+    let e : bit_and b 15 ≡ b % 16 = bit_and-two-pow-sub-one 4 b in
+    ap (λ x. bit_or a (x * 2 ^ 8 % 2 ^ 16)) e ∙ ap (bit_or a) {x = b % 16 * 2 ^ 8 % 2 ^ 16} {y = b % 16 * 2 ^ 8} omega
+      ∙ bit_or_comm a (b % 16 * 2 ^ 8) ∙ mul-two-pow-bit_or 8 (b % 16) a (omega (h)) ∙ omega
+
+pub below : (b c : ℕ) → b < 256 → c < 256 → bit_or (b / 2 ^ 4) (c * 2 ^ 4 % 2 ^ 16) ≡ b / 16 + 16 * c
+below b c h g = ap (bit_or (b / 2 ^ 4)) {x = c * 2 ^ 4 % 2 ^ 16} {y = c * 2 ^ 4} (omega (g))
+    ∙ bit_or_comm (b / 2 ^ 4) (c * 2 ^ 4) ∙ mul-two-pow-bit_or 4 c (b / 2 ^ 4) (omega (h)) ∙ omega
+
+-- One draw, below q or not.
+pub keep : (out ds : List ℕ) (n d : ℕ) → length out ≡ 256 → n < 256 → d < Q
+    → take (suc n) (set out n d) ++ picked (256 - suc n) ds ≡ take n out ++ picked (256 - n) (d ∷ ds)
+keep out ds n d l h q =
+    let t : take (suc n) (set out n d) ≡ take n out ++ (d ∷ []) = take-suc (set out n d) n 0 (grind (length-set, l, h))
+      ∙ ap₂ (λ a b. a ++ (b ∷ [])) (take-set_of_le n out n d omega) (get_or-set_same out n d 0 (omega (l, h))) in
+    let p : picked (256 - n) (d ∷ ds) ≡ d ∷ picked (256 - suc n) ds =
+      ap (λ m. picked m (d ∷ ds)) {x = 256 - n} {y = suc (256 - suc n)} (omega (h)) ∙ picked-suc (256 - suc n) d ds ∙ grind (q) in
+    ap (λ a. a ++ picked (256 - suc n) ds) t ∙ append_assoc (take n out) (d ∷ []) (picked (256 - suc n) ds) ∙ ap (λ b. take n out ++ b) (sym p)
+
+pub pass-over : (ds : List ℕ) (n d : ℕ) → (Q ≤ d) ⊎ (256 ≤ n) → picked (256 - n) ds ≡ picked (256 - n) (d ∷ ds)
+pass-over ds n d h =
+    let cases : (256 ≤ n) ⊎ (n < 256) = omega in
+    elim cases [
+        inl a ↦ let z : 256 - n ≡ 0 = omega (a) in ap (λ m. picked m ds) z ∙ picked-none ds ∙ sym (picked-none (d ∷ ds)) ∙ ap (λ m. picked m (d ∷ ds)) (sym z)
+      | inr b ↦
+        let s : 256 - n ≡ suc (256 - suc n) = omega (b) in
+        let q : Q ≤ d = elim h [ inl x ↦ x | inr x ↦ absurd (omega (x, b)) ] in
+        ap (λ m. picked m ds) s ∙ sym (picked-suc (256 - suc n) d ds ∙ grind (q)) ∙ ap (λ m. picked m (d ∷ ds)) (sym s) ]
+
+two : (m x : ℕ) (r : List ℕ) → cbd_from 2 (2 * suc m) (all_bits 8 (x ∷ r))
+    ≡ qsub (x % 2 + x / 2 % 2) (x / 4 % 2 + x / 8 % 2) ∷ qsub (x / 16 % 2 + x / 32 % 2) (x / 64 % 2 + x / 128 % 2) ∷ cbd_from 2 (2 * m) (all_bits 8 r)
+two m x r = ap (λ n. cbd_from 2 n (all_bits 8 (x ∷ r))) {x = 2 * suc m} {y = suc (suc (2 * m))} omega ∙ cbd-byte (2 * m) x r
+
+-- The coefficient at place i comes from half of byte i / 2.
+pub cbd-at : (m : ℕ) (b : List ℕ) (i : ℕ) → length b ≡ m → i < 2 * m → get_or (cbd_from 2 (2 * m) (all_bits 8 b)) i 0 ≡ half_byte b i
+cbd-at zero b i h l = absurd (omega (l))
+cbd-at (suc m) [] i h l = absurd (grind (h))
+cbd-at (suc m) (x ∷ r) zero h l = ap (λ t. get_or t 0 0) (two m x r) ∙ ap four_bits {x = x} {y = x / 2 ^ (0 % 2 * 4)} omega
+cbd-at (suc m) (x ∷ r) (suc zero) h l = ap (λ t. get_or t 1 0) (two m x r) ∙ ap₂ qsub {x = x / 16 % 2 + x / 32 % 2} {y = x / 16 % 2 + x / 16 / 2 % 2} omega omega
+cbd-at (suc m) (x ∷ r) (suc (suc j)) h l = ap (λ t. get_or t (suc (suc j)) 0) (two m x r) ∙ cbd-at m r j (grind (h)) (omega (l))
+    ∙ sym (ap (λ a. four_bits (get_or (x ∷ r) a 0 / 2 ^ (suc (suc j) % 2 * 4))) {x = suc (suc j) / 2} {y = suc (j / 2)} omega
+      ∙ ap (λ e. four_bits (get_or r (j / 2) 0 / 2 ^ (e * 4))) {x = suc (suc j) % 2} {y = j % 2} omega)
+
+pub set-two : (xs : List ℕ) (a b c d n : ℕ) → n ≡ length xs → set (set (xs ++ (a ∷ b ∷ [])) n c) (suc n) d ≡ xs ++ (c ∷ d ∷ [])
+set-two [] a b c d n h = rw h refl
+set-two (x ∷ r) a b c d zero h = absurd (grind (h))
+set-two (x ∷ r) a b c d (suc n) h = ap (λ l. x ∷ l) (set-two r a b c d n (grind (h)))
+
+pub set-one : (xs : List ℕ) (a c n : ℕ) → n ≡ length xs → set (xs ++ (a ∷ [])) n c ≡ xs ++ (c ∷ [])
+set-one [] a c n h = rw h refl
+set-one (x ∷ r) a c zero h = absurd (grind (h))
+set-one (x ∷ r) a c (suc n) h = ap (λ l. x ∷ l) (set-one r a c n (grind (h)))
+
+pub kem-sample_ntt-loop-n-init {𝓁} : kem-sample_ntt-loop-n-init-goal {𝓁}
+kem-sample_ntt-loop-n-init k = (omega, under-zeros 256, refl)
+
+pub kem-sample_ntt-returns {𝓁} : kem-sample_ntt-returns-goal {𝓁}
+unfolding native.List.replicate
+kem-sample_ntt-returns k =
+    let v = k.loop-n.invariant in
+    let X = k.shake128-xof.result in
+    let n = k.loop-n.n in
+    let R = drop k.loop-n.pos X in
+    let e : X ≡ shake128 (k.args.rho.now ++ (k.args.j ∷ k.args.i ∷ [])) 840 = k.shake128-xof.ensures.exact ∙ ap (λ s. shake128 s 840)
+      (ap (λ l. set (set l 32 k.args.j) 33 k.args.i) (k.index.ensures.value.1 ∙ ap (λ x. x ++ (0 ∷ 0 ∷ [])) k.copy_from_slice.ensures.value)
+        ∙ set-two k.args.rho.now 0 0 k.args.j k.args.i 32 (sym k.ranges.rho-length)) in
+    let nothing : picked (256 - n) (draws R) ≡ [] = elim k.not-then-n-lt256.branch [
+        inl b ↦ ap (λ m. picked m (draws R)) {x = 256 - n} {y = 0} (omega (b.if-n-lt256.is)) ∙ picked-none (draws R)
+      | inr b ↦ ap (picked (256 - n)) (draws-short R (grind (length-drop k.loop-n.pos X, b.saturating_add.ensures.value, b.len.ensures.value, b.if-saturating_add-len.is, k.ranges-loop-n.pos))) ∙ picked-end (256 - n) ] in
+    (sym (append-nil (take n k.loop-n.out)) ∙ ap (λ b. take n k.loop-n.out ++ b) (sym nothing) ∙ v.2 ∙ ap (λ x. picked 256 (draws x)) e, v.0, v.1)
+
+pub three : (X : List ℕ) (p : ℕ) → p + 2 < length X → draws (drop p X)
+    ≡ (get_or X p 0 + 256 * (get_or X (p + 1) 0 % 16)) ∷ (get_or X (p + 1) 0 / 16 + 16 * get_or X (p + 2) 0) ∷ draws (drop (p + 3) X)
+three X p h =
+    let e0 = drop-eq-get_or-cons X p 0 (omega (h)) in
+    let e1 = drop-eq-get_or-cons X (p + 1) 0 (omega (h)) in
+    let e2 = drop-eq-get_or-cons X (p + 2) 0 h in
+    let s1 : suc p ≡ p + 1 = omega in
+    let s2 : suc (p + 1) ≡ p + 2 = omega in
+    let s3 : suc (p + 2) ≡ p + 3 = omega in
+    ap draws (e0 ∙ ap (λ l. get_or X p 0 ∷ l) (ap (λ i. drop i X) s1 ∙ e1 ∙ ap (λ l. get_or X (p + 1) 0 ∷ l) (ap (λ i. drop i X) s2 ∙ e2 ∙ ap (λ i. get_or X (p + 2) 0 ∷ drop i X) s3)))
+      ∙ draws-three (get_or X p 0) (get_or X (p + 1) 0) (get_or X (p + 2) 0) (drop (p + 3) X)
+
+pub kem-sample_ntt-loop-n-preserved {𝓁} : kem-sample_ntt-loop-n-preserved-goal {𝓁}
+kem-sample_ntt-loop-n-preserved k =
+    let v = k.loop-n.invariant in
+    let X = k.shake128-xof.result in
+    let n = k.loop-n.n in
+    let p = k.loop-n.pos in
+    let hn = k.if-n-lt256.is in
+    let hp : p + 2 < length X = grind only (k.saturating_add.ensures.value, k.len.ensures.value, k.if-saturating_add-len.is, k.target-width, k.len.range) in
+    let p1 : k.saturating_add-then-saturating_add-len.result ≡ p + 1 = grind only (k.saturating_add-then-saturating_add-len.ensures.value, hp, k.len.ensures.value, k.len.range, k.target-width) in
+    let p1' : k.saturating_add-then-saturating_add-len-2.result ≡ p + 1 = grind only (k.saturating_add-then-saturating_add-len-2.ensures.value, hp, k.len.ensures.value, k.len.range, k.target-width) in
+    let p2 : k.saturating_add-then-saturating_add-len-3.result ≡ p + 2 = grind only (k.saturating_add-then-saturating_add-len-3.ensures.value, hp, k.len.ensures.value, k.len.range, k.target-width) in
+    let a = get_or X p 0 in
+    let b = get_or X (p + 1) 0 in
+    let c = get_or X (p + 2) 0 in
+    let ea : k.element-value.value ≡ a = sym (elem-at k.deref.result.now p k.element-value.value 0 k.element-value.is) ∙ ap (λ l. get_or l p 0) (k.deref.ensures.value) in
+    let eb : k.element-value-2.value ≡ b = sym (elem-at k.deref-then-saturating_add-len.result.now k.saturating_add-then-saturating_add-len.result k.element-value-2.value 0 k.element-value-2.is) ∙ ap₂ (λ l i. get_or l i 0) (k.deref-then-saturating_add-len.ensures.value) p1 in
+    let eb' : k.element-value-3.value ≡ b = sym (elem-at k.deref-then-saturating_add-len-2.result.now k.saturating_add-then-saturating_add-len-2.result k.element-value-3.value 0 k.element-value-3.is) ∙ ap₂ (λ l i. get_or l i 0) (k.deref-then-saturating_add-len-2.ensures.value) p1' in
+    let ec : k.element-value-4.value ≡ c = sym (elem-at k.deref-then-saturating_add-len-3.result.now k.saturating_add-then-saturating_add-len-3.result k.element-value-4.value 0 k.element-value-4.is) ∙ ap₂ (λ l i. get_or l i 0) (k.deref-then-saturating_add-len-3.ensures.value) p2 in
+    let d1 = k.d1.result in
+    let d2 = k.d2.result in
+    let e1 : d1 ≡ a + 256 * (b % 16) = k.d1.is ∙ above k.element-value.value k.element-value-2.value k.ranges-value.value k.ranges-value-2.value ∙ ap₂ (λ a b. a + 256 * (b % 16)) ea eb in
+    let e2 : d2 ≡ b / 16 + 16 * c = k.d2.is ∙ below k.element-value-3.value k.element-value-4.value k.ranges-value-3.value k.ranges-value-4.value ∙ ap₂ (λ b c. b / 16 + 16 * c) eb' ec in
+    let D = draws (drop (p + 3) X) in
+    let all : draws (drop p X) ≡ d1 ∷ d2 ∷ D = three X p hp ∙ ap₂ (λ a b. a ∷ b ∷ D) (sym e1) (sym e2) in
+    let lx : length X ≡ 840 = ap length k.shake128-xof.ensures.exact
+      ∙ length-sponge {𝓁} (set (set k.borrow-index.new 32 k.args.j) 33 k.args.i) 168 31 840 in
+    let O1 = k.if-d1.out in
+    let n1 = k.if-d1.n in
+    let lo = k.ranges-loop-n.out-length in
+    let one : (n1 ≤ 256) × (under Q O1 ≡ true) × (take n1 O1 ++ picked (256 - n1) (d2 ∷ D) ≡ take n k.loop-n.out ++ picked (256 - n) (d1 ∷ d2 ∷ D)) = elim k.if-d1.branch [
+        inl w ↦
+          let m : n1 ≡ suc n = w.n-is ∙ grind only (w.saturating_add-n.ensures.value, hn, k.target-width, k.len.range, k.len.ensures.value, lx) in
+          (omega (m, hn), ap (under Q) w.out-is ∙ under-set Q n d1 k.loop-n.out v.1 w.if-d1.is,
+            ap₂ (λ o m. take m o ++ picked (256 - m) (d2 ∷ D)) w.out-is m ∙ keep k.loop-n.out (d2 ∷ D) n d1 lo hn w.if-d1.is)
+      | inr w ↦ (omega (w.n-is, hn), ap (under Q) w.out-is ∙ v.1,
+          ap₂ (λ o m. take m o ++ picked (256 - m) (d2 ∷ D)) w.out-is w.n-is ∙ ap (λ l. take n k.loop-n.out ++ l) (pass-over (d2 ∷ D) n d1 (inl w.if-d1.is))) ] in
+    let O2 = k.after-if-d2.out in
+    let n2 = k.after-if-d2.n in
+    let two : (n2 ≤ 256) × (under Q O2 ≡ true) × (take n2 O2 ++ picked (256 - n2) D ≡ take n1 O1 ++ picked (256 - n1) (d2 ∷ D)) = elim k.after-if-d2.branch [
+        inl w ↦
+          let hm = w.if-n-lt256-then-d2.is in
+          let m : n2 ≡ suc n1 = w.n-is ∙ grind only (w.saturating_add-n-then-n-lt256.ensures.value, hm, k.target-width, k.len.range, k.len.ensures.value, lx) in
+          (omega (m, hm), ap (under Q) w.out-is ∙ under-set Q n1 d2 O1 one.1 w.if-d2.is,
+            ap₂ (λ o m. take m o ++ picked (256 - m) D) w.out-is m ∙ keep O1 D n1 d2 k.ranges-if-d1.out-length hm w.if-d2.is)
+      | inr w ↦ (omega (w.n-is, one.0), ap (under Q) w.out-is ∙ one.1,
+          ap₂ (λ o m. take m o ++ picked (256 - m) D) w.out-is w.n-is ∙ ap (λ l. take n1 O1 ++ l) (pass-over D n1 d2
+            (elim w.not-then-d2.branch [ inl z ↦ inl z.if-d2.is | inr z ↦ inr z.if-n-lt256-then-d2.is ]))) ] in
+    let p3 : k.saturating_add-pos.result ≡ p + 3 = grind only (k.saturating_add-pos.ensures.value, hp, k.len.ensures.value, k.len.range, k.target-width) in
+    (two.0, two.1, ap (λ q. take n2 O2 ++ picked (256 - n2) (draws (drop q X))) p3 ∙ two.2 ∙ one.2
+      ∙ ap (λ l. take n k.loop-n.out ++ picked (256 - n) l) (sym all) ∙ v.2)
+
+pub kem-sample_cbd2-loop-i-init {𝓁} : kem-sample_cbd2-loop-i-init-goal {𝓁}
+kem-sample_cbd2-loop-i-init k = (omega, under-zeros 256, λ t h. absurd (omega (h)))
+
+pub kem-sample_cbd2-returns {𝓁} : kem-sample_cbd2-returns-goal {𝓁}
+unfolding native.List.replicate
+kem-sample_cbd2-returns k =
+    let v = k.loop-i.invariant in
+    let B = k.shake256-b.result in
+    let e : B ≡ shake256 (k.args.sigma.now ++ (k.args.nonce ∷ [])) 128 = k.shake256-b.ensures.exact ∙ ap (λ s. shake256 s 128)
+      (ap (λ l. set l 32 k.args.nonce) (k.index.ensures.value.1 ∙ ap (λ x. x ++ (0 ∷ [])) k.copy_from_slice.ensures.value)
+        ∙ set-one k.args.sigma.now 0 k.args.nonce 32 (sym k.ranges.sigma-length)) in
+    let lb : length B ≡ 128 = ap length e ∙ length-sponge {𝓁} (k.args.sigma.now ++ (k.args.nonce ∷ [])) 136 31 128 in
+    let lo = k.ranges-loop-i.out-length in
+    let N = cbd_from 2 256 (all_bits 8 B) in
+    let ln = length-cbd 2 256 (all_bits 8 B) in
+    (ext_get_or 0 k.loop-i.out N (lo ∙ sym ln) (λ t h. v.2 t (omega (h, lo, k.loop-i-test.is)) ∙ sym (cbd-at 128 B t lb (omega (h, lo)))) ∙ ap (λ b. cbd_from 2 256 (all_bits 8 b)) e, v.1)
+
+pub kem-sample_cbd2-loop-i-preserved {𝓁} : kem-sample_cbd2-loop-i-preserved-goal {𝓁}
+kem-sample_cbd2-loop-i-preserved k =
+    let v = k.loop-i.invariant in
+    let B = k.shake256-b.result in
+    let i = k.loop-i.i in
+    let hi = k.loop-i-test.is in
+    let w : k.if-byte_idx-len.byte ≡ get_or B (i / 2) 0 = elim k.if-byte_idx-len.branch [
+        inl b ↦ b.byte-is ∙ sym (elem-at b.deref-byte.result.now k.byte_idx.result b.element-value.value 0 b.element-value.is) ∙ ap₂ (λ l j. get_or l j 0) (b.deref-byte.ensures.value) k.byte_idx.is
+      | inr b ↦ b.byte-is ∙ sym (ap (λ j. get_or B j 0) (sym k.byte_idx.is) ∙ get_or-eq_default B 0 (omega (b.if-byte_idx-len.is, k.len.ensures.value))) ] in
+    let one : (x : ℕ) → bit_and x 1 ≡ x % 2 = λ x. bit_and-two-pow-sub-one 1 x in
+    let m : k.nib.result ≡ get_or B (i / 2) 0 / 2 ^ (i % 2 * 4) = k.nib.is ∙ ap₂ (λ b e. b / 2 ^ (e * 4)) w (one i) in
+    let V = k.nib.result in
+    let x : k.x.result ≡ V % 2 + V / 2 % 2 = k.x.is ∙ ap₂ (λ a b. a + b) (one V) (one (V / 2)) in
+    let y : k.y.result ≡ V / 4 % 2 + V / 8 % 2 = k.y.is ∙ ap₂ (λ a b. a + b) (one (V / 4)) (one (V / 8)) in
+    let e : k.sub_q-out.result ≡ half_byte B i = k.sub_q-out.ensures.value (omega (x)) (omega (y)) ∙ ap₂ qsub x y ∙ ap (λ v. qsub (v % 2 + v / 2 % 2) (v / 4 % 2 + v / 8 % 2)) m in
+    (omega (k.i.is, hi), under-set Q i k.sub_q-out.result k.loop-i.out v.1 (subst (λ z. z < Q) (sym e) omega), λ t h.
+      let cases : (t ≡ i) ⊎ ((t ≢ i) × (t < i)) = omega (h, k.i.is) in
+      elim cases [
+          inl a ↦ ap (λ t. get_or (set k.loop-i.out i k.sub_q-out.result) t 0) a ∙ get_or-set_same k.loop-i.out i k.sub_q-out.result 0 (omega (hi, k.ranges-loop-i.out-length)) ∙ e ∙ ap (half_byte B) (sym a)
+        | inr a ↦ get_or-set-ne k.loop-i.out i t k.sub_q-out.result 0 (omega (a.0)) ∙ v.2 t a.1 ])
