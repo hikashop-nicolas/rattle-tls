@@ -1,0 +1,28 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- The numbers of Appendix A are the powers of 17 that 4.3 defines.
+from RattleGenerated.Prelude use ThisTarget
+mod Tables ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use List, ℕ, [], ◌∷◌, ◌≡◌, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌, ◌^◌, refl
+from Prim.Native.Nat use suc, zero
+from Rattle.rattle_tls_mlkem.specs use Q, ZETAS, ZETAS_DOWN, GAMMAS
+
+-- The seven bits of i in the other order.
+abbrev pub rev7 : ℕ → ℕ
+rev7 i = 64 * (i % 2) + 32 * (i / 2 % 2) + 16 * (i / 4 % 2) + 8 * (i / 8 % 2) + 4 * (i / 16 % 2) + 2 * (i / 32 % 2) + i / 64 % 2
+
+-- n values of f from i up.
+unfoldable pub powers : (ℕ → ℕ) → ℕ → ℕ → List ℕ
+powers f i zero = []
+powers f i (suc n) = f i ∷ powers f (suc i) n
+
+pub zetas-powers : powers (λ i. 17 ^ rev7 i % Q) 0 128 ≡ ZETAS
+unfolding powers
+zetas-powers = refl
+
+pub down-powers : powers (λ i. 17 ^ rev7 (127 - i) % Q) 0 128 ≡ ZETAS_DOWN
+unfolding powers
+down-powers = refl
+
+pub gammas-powers : powers (λ i. 17 ^ (2 * rev7 i + 1) % Q) 0 128 ≡ GAMMAS
+unfolding powers
+gammas-powers = refl

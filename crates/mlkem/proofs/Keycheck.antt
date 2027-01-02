@@ -1,0 +1,57 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- The check of 7.2. FIPS 203 encodes the decoded key again and compares (7.1), the code and key_ok ask for numbers below q.
+-- For bytes the two are the same.
+from RattleGenerated.Prelude use ThisTarget
+mod Keycheck ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use
+    Bool, true, eqb, List, ℕ, length, take, drop, ◌&&◌, ◌<◌, ◌≡◌, ◌*◌, ◌%◌
+from std.Path use ap, sym, ◌∙◌
+from native.List use length-drop
+from Rattle.rattle_tls_mlkem.specs use Q, under, all_bits, numbers, byte_encode, byte_decode, byte_decode12, key_part, key_ok
+from Rattle.rattle_tls_mlkem.crate.proofs.Poly use under-take, under-drop, under-each, length-each, length-take
+from Rattle.rattle_tls_mlkem.crate.proofs.Bits use under-all, length-all, length-numbers, all-back, numbers-back, each-mod
+
+pub same-check : (p : List ℕ) → length p ≡ 384 → under 256 p ≡ true
+    → (under Q (byte_decode 12 p) ≡ true → byte_encode 12 (byte_decode12 p) ≡ p) × (byte_encode 12 (byte_decode12 p) ≡ p → under Q (byte_decode 12 p) ≡ true)
+same-check p h u =
+    let B = all_bits 8 p in
+    let F = byte_decode 12 p in
+    let G = byte_decode12 p in
+    let lb : length B ≡ 3072 = grind (length-all 8 p, h) in
+    let ub = under-all 8 p in
+    let pb : numbers 8 384 B ≡ p = ap (λ n. numbers 8 n B) (sym h) ∙ numbers-back 8 p u in
+    let lg : length G ≡ 256 = length-each (λ x. x % Q) F ∙ length-numbers 12 256 B in
+    let ug : under Q G ≡ true = under-each Q (λ x. x % Q) (λ x. grind) F in
+    let uw : under 4096 G ≡ true = under-each 4096 (λ x. x % Q) (λ x. grind) F in
+    let C = all_bits 12 G in
+    let lc : length C ≡ 3072 = grind (length-all 12 G, lg) in
+    ((λ s. ap (byte_encode 12) (each-mod F s) ∙ ap (numbers 8 384) (all-back 12 256 B lb ub) ∙ pb),
+      (λ e.
+        let c : B ≡ C = ap (all_bits 8) (sym e) ∙ all-back 8 384 C lc (under-all 12 G) in
+        let f : F ≡ G = ap (numbers 12 256) c ∙ ap (λ n. numbers 12 n C) (sym lg) ∙ numbers-back 12 G uw in
+        ap (under Q) f ∙ ug))
+
+pub split : (n : ℕ) (a b c : Bool) → (eqb n 1184 && (a && (b && c))) ≡ true → (n ≡ 1184) × (a ≡ true) × (b ≡ true) × (c ≡ true)
+split n a b c h = grind (h)
+
+pub join : (n : ℕ) (a b c : Bool) → n ≡ 1184 → a ≡ true → b ≡ true → c ≡ true → (eqb n 1184 && (a && (b && c))) ≡ true
+join n a b c h x y z = grind (h, x, y, z)
+
+-- (7.1) for the three polynomials of a key.
+abbrev pub Same : List ℕ → ℕ → Type 0
+Same ek i = byte_encode 12 (byte_decode12 (key_part i ek)) ≡ key_part i ek
+
+pub standard-check : (ek : List ℕ) → under 256 ek ≡ true
+    → (key_ok ek ≡ true → (length ek ≡ 1184) × Same ek 0 × Same ek 1 × Same ek 2) × ((length ek ≡ 1184) × Same ek 0 × Same ek 1 × Same ek 2 → key_ok ek ≡ true)
+standard-check ek u =
+    let P : (i : ℕ) → i < 3 → length ek ≡ 1184 → length (key_part i ek) ≡ 384 = λ i h l. length-take 384 (drop (384 * i) ek) (grind (length-drop (384 * i) ek, l, h)) in
+    let U : (i : ℕ) → under 256 (key_part i ek) ≡ true = λ i. under-take 256 384 (drop (384 * i) ek) (under-drop 256 (384 * i) ek u) in
+    let a = under Q (byte_decode 12 (key_part 0 ek)) in
+    let b = under Q (byte_decode 12 (key_part 1 ek)) in
+    let c = under Q (byte_decode 12 (key_part 2 ek)) in
+    ((λ k.
+        let s = split (length ek) a b c k in
+        (s.0, (same-check (key_part 0 ek) (P 0 grind s.0) (U 0)).0 s.1, (same-check (key_part 1 ek) (P 1 grind s.0) (U 1)).0 s.2, (same-check (key_part 2 ek) (P 2 grind s.0) (U 2)).0 s.3)),
+      (λ t.
+        join (length ek) a b c t.0 ((same-check (key_part 0 ek) (P 0 grind t.0) (U 0)).1 t.1) ((same-check (key_part 1 ek) (P 1 grind t.0) (U 1)).1 t.2)
+          ((same-check (key_part 2 ek) (P 2 grind t.0) (U 2)).1 t.3)))
