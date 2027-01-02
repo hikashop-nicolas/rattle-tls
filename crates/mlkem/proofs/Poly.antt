@@ -8,7 +8,7 @@ from RattleGenerated.Prelude use
     ◌&&◌, ◌<◌, ◌∷◌, ◌≡◌, ◌/◌, ◌-◌, ◌+◌, ◌*◌, ◌%◌, ◌^◌, ◌++◌, ◌≤◌
 from std.Path use ap, ap₂, sym, ◌∙◌
 from std.List use append_assoc, append-nil
-from native.List use get_or, set, replicate, length-append, length-drop, ext_get_or
+from native.List use get_or, get_elem?, set, replicate, length-append, length-drop, ext_get_or
 pub from native.List use length-take_of_le as length-take
 from Rattle.rattle_tls_mlkem.specs use Q, under, each, both, blockwise, products, qadd, qmul, base0, base1
 
@@ -220,3 +220,10 @@ by-pairs n xs ys h g e = ext_get_or 0 xs ys (h ∙ sym g) (λ j l.
     let cases : (j ≡ 2 * (j / 2)) ⊎ (j ≡ 2 * (j / 2) + 1) = omega in
     elim cases [ inl a ↦ ap (λ i. get_or xs i 0) a ∙ (e (j / 2) m).0 ∙ ap (λ i. get_or ys i 0) (sym a)
       | inr a ↦ ap (λ i. get_or xs i 0) a ∙ (e (j / 2) m).1 ∙ ap (λ i. get_or ys i 0) (sym a) ])
+
+pub elem-at : {A : Type 0} (l : List A) (i : ℕ) (v d : A) → get_elem? l i ≡ Some v → get_or l i d ≡ v
+unfolding native.List.get_elem? native.List.get_or
+elem-at [] zero v d h = absurd (grind (h))
+elem-at [] (suc i) v d h = absurd (grind (h))
+elem-at (x ∷ r) zero v d h = grind (h)
+elem-at (x ∷ r) (suc i) v d h = elem-at r i v d h

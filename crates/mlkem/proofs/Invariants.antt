@@ -4,11 +4,13 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ℕ
-from RattleGenerated.Prelude use length, ◌≡◌, ◌+◌, ◌*◌, ◌-◌, ◌/◌, ◌≤◌, ◌<◌, ◌%◌, ◌++◌, ◌⊎◌, cond, eqb, bit_and, ⊤
+from RattleGenerated.Prelude use length, ◌≡◌, ◌+◌, ◌*◌, ◌-◌, ◌/◌, ◌≤◌, ◌<◌, ◌%◌, ◌++◌, ◌⊎◌, ◌^◌, cond, eqb, ltb, true, bit_and, ⊤, take, drop
 from native.List use get_or
+from Prim.Native.Nat use suc
 from Rattle.rattle_tls_mlkem.specs use
     theta_c, theta_d, theta_apply, rho_pi_steps, chi_steps, keccak_rounds,
-    xor_bytes, absorb_blocks, squeeze_bytes, squeeze_blocks
+    xor_bytes, absorb_blocks, squeeze_bytes, squeeze_blocks,
+    Q, under, blockwise, plus_z, less_z, sum_z, gap_z, qmul, ntt, ntt_left, inv_left, up_zetas, down_zetas, fly
 from Rattle.rattle_tls_mlkem.crate.given use
     keccak-keccak_theta_c-given,
     keccak-keccak_theta_d-given,
@@ -20,6 +22,12 @@ from Rattle.rattle_tls_mlkem.crate.given use
     keccak-squeeze_chunk-given,
     keccak-sponge-given,
     kem-mlkem_ct_select_32-given,
+    kem-ntt-given,
+    kem-inv_ntt-given,
+    kem-poly_mul_acc-given,
+    kem-sample_ntt-given,
+    kem-sample_cbd2-given,
+    kem-decode_12_checked-given,
     kem-encode_12-given,
     kem-encode_d10-given,
     kem-encode_d4-given,
@@ -110,3 +118,44 @@ abbrev pub kem-mlkem768_keygen {𝓁} : kem-mlkem768_keygen-given {𝓁, _}
 kem-mlkem768_keygen = record {
     loop-i = λ now. (now.i ≤ 3) × (length now.ek ≡ 384 * now.i);
 }
+
+abbrev pub kem-ntt {𝓁} : kem-ntt-given {𝓁, _}
+kem-ntt = record {
+    loop-len = λ now. (p : ℕ) × (p ≤ 7) × (now.len ≡ 2 ^ p) × (now.k ≡ 2 ^ (7 - p))
+        × (under Q now.args.a.old ≡ true → (ntt_left p now.a.old ≡ ntt now.args.a.old) × (under Q now.a.old ≡ true));
+    loop-start = λ now. (m : ℕ) × (m ≤ now.k-initial) × (now.start ≡ 2 * (now.len * m)) × (now.k ≡ now.k-initial + m)
+        × (under Q now.a-initial.old ≡ true
+          → (take now.start now.a.old ++ blockwise plus_z less_z now.len (drop m (up_zetas now.k-initial)) (drop now.start now.a.old)
+              ≡ blockwise plus_z less_z now.len (up_zetas now.k-initial) now.a-initial.old) × (under Q now.a.old ≡ true));
+    loop-j = λ now. (now.j ≤ now.len)
+        × (under Q now.a-initial.old ≡ true → now.z < Q
+          → (under Q now.a.old ≡ true) × ((t : ℕ) → get_or now.a.old t 0 ≡ fly (plus_z now.z) (less_z now.z) now.len now.start now.j now.a-initial.old t));
+}
+
+abbrev pub kem-inv_ntt {𝓁} : kem-inv_ntt-given {𝓁, _}
+kem-inv_ntt = record {
+    loop-len = λ now. (p : ℕ) × (p ≤ 7) × (now.len ≡ 2 ^ (8 - p)) × (now.k ≡ 2 ^ p - 1)
+        × (under Q now.args.a.old ≡ true → (inv_left p now.a.old ≡ inv_left 7 now.args.a.old) × (under Q now.a.old ≡ true));
+    loop-start = λ now. (m : ℕ) × (m ≤ suc now.k-initial / 2) × (now.start ≡ 2 * (now.len * m)) × (now.k ≡ now.k-initial - m)
+        × (under Q now.a-initial.old ≡ true
+          → (take now.start now.a.old ++ blockwise sum_z gap_z now.len (drop m (down_zetas (suc now.k-initial / 2))) (drop now.start now.a.old)
+              ≡ blockwise sum_z gap_z now.len (down_zetas (suc now.k-initial / 2)) now.a-initial.old) × (under Q now.a.old ≡ true));
+    loop-j = λ now. (now.j ≤ now.len)
+        × (under Q now.a-initial.old ≡ true → now.z < Q
+          → (under Q now.a.old ≡ true) × ((t : ℕ) → get_or now.a.old t 0 ≡ fly (sum_z now.z) (gap_z now.z) now.len now.start now.j now.a-initial.old t));
+    loop-i = λ now. (now.i ≤ 256)
+        × (under Q now.a-initial.old ≡ true
+          → (t : ℕ) → get_or now.a.old t 0 ≡ cond (ltb t now.i) (qmul 3303 (get_or now.a-initial.old t 0)) (get_or now.a-initial.old t 0));
+}
+
+abbrev pub kem-poly_mul_acc {𝓁} : kem-poly_mul_acc-given {𝓁, _}
+kem-poly_mul_acc = record { loop-i = λ now. now.i ≤ 128; }
+
+abbrev pub kem-sample_ntt {𝓁} : kem-sample_ntt-given {𝓁, _}
+kem-sample_ntt = record { loop-n = λ now. now.n ≤ 256; }
+
+abbrev pub kem-sample_cbd2 {𝓁} : kem-sample_cbd2-given {𝓁, _}
+kem-sample_cbd2 = record { loop-i = λ now. now.i ≤ 256; }
+
+abbrev pub kem-decode_12_checked {𝓁} : kem-decode_12_checked-given {𝓁, _}
+kem-decode_12_checked = record { loop-i = λ now. now.i ≤ 256; }

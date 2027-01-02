@@ -1,0 +1,27 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Where the loops of the transforms stand. Used by the invariants only, no contract mentions these.
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use ◌&&◌, List, ℕ, cond, leb, ltb, ◌*◌, ◌+◌, ◌-◌, ◌^◌, take, drop
+from native.List use get_or
+from Rattle.rattle_tls_mlkem.specs.Poly use ZETAS, ZETAS_DOWN, ntt_pass, inv_pass
+
+-- The last p passes of the transform, and of its inverse without the final product.
+unfoldable pub ntt_left : ℕ → List ℕ → List ℕ
+ntt_left zero f = f
+ntt_left (suc p) f = ntt_left p (ntt_pass (2 ^ (6 - p)) (2 ^ suc p) f)
+
+unfoldable pub inv_left : ℕ → List ℕ → List ℕ
+inv_left zero f = f
+inv_left (suc p) f = inv_left p (inv_pass (2 ^ p) (2 ^ (7 - p)) f)
+
+-- The zetas of the pass with n blocks.
+abbrev pub up_zetas : ℕ → List ℕ
+up_zetas n = take n (drop n ZETAS)
+
+abbrev pub down_zetas : ℕ → List ℕ
+down_zetas n = take n (drop (128 - 2 * n) ZETAS_DOWN)
+
+-- Place t of xs after the first j steps on the block of 2 n places from s on.
+abbrev pub fly : (ℕ → ℕ → ℕ) → (ℕ → ℕ → ℕ) → ℕ → ℕ → ℕ → List ℕ → ℕ → ℕ
+fly f g n s j xs t = cond (leb s t && ltb t (s + j)) (f (get_or xs t 0) (get_or xs (t + n) 0))
+    (cond (leb (s + n) t && ltb t (s + n + j)) (g (get_or xs (t - n) 0) (get_or xs t 0)) (get_or xs t 0))

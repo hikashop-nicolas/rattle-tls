@@ -8,6 +8,7 @@ pub mod Vectors
 pub mod Words
 pub mod Poly
 pub mod Bits
+pub mod Transform
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 from Prim.Native.Nat use ℕ, zero, suc
 from std.Path use ◌∙◌, ap, subst, sym
