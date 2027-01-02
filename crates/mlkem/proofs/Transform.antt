@@ -4,22 +4,20 @@ from RattleGenerated.Prelude use ThisTarget
 mod Transform ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
-    ◌⊎◌, ◌≢◌, ◌&&◌, Bool, true, cond, eqb, leb, ltb, inl, inr, List, ℕ, [], refl, length, take, drop,
-    ◌<◌, ◌∷◌, ◌≡◌, ◌/◌, ◌-◌, ◌+◌, ◌*◌, ◌%◌, ◌^◌, ◌++◌, ◌≤◌
+    ◌⊎◌, ◌≢◌, ◌&&◌, Bool, true, eqb, inl, inr, List, ℕ, [], refl, length, take, drop, ◌<◌, ◌∷◌, ◌≡◌, ◌/◌, ◌-◌, ◌+◌, ◌*◌, ◌^◌, ◌++◌, ◌≤◌
 from std.Path use ap, ap₂, sym, ◌∙◌
 from std.List use append_assoc, append-nil
 from native.List use
-    take_of_length-le, drop-length, set_comm, get_or, set, length-set, length-append, length-drop, get_or-append, get_or-append_right, get_or-take, get_or-drop, get_or-set_same, get_or-set-ne,
-    ext_get_or, drop-eq-get_or-cons, drop-drop, take_left, drop_left
+    take_of_length-le, drop-length, set_comm, get_or, set, length-set, length-append, length-drop, get_or-append, get_or-append_right, get_or-take,
+    get_or-drop, get_or-set_same, get_or-set-ne, ext_get_or, drop-eq-get_or-cons, take_left, drop_left
 from Rattle.rattle_tls_mlkem.specs use
     Q, under, both, blockwise, ZETAS, ZETAS_DOWN, plus_z, less_z, sum_z, gap_z, ntt_left, inv_left, up_zetas, down_zetas, fly
-from Rattle.rattle_tls_mlkem.specs use qmul, qadd, qsub, ntt, inv_ntt, ntt_pass, inv_pass, each
+from Rattle.rattle_tls_mlkem.specs use qmul, qadd, qsub, ntt, each
 from Rattle.rattle_tls_mlkem.crate.needs use
     kem-ntt-loop-len-init-goal, kem-ntt-loop-j-preserved-goal, kem-ntt-loop-start-preserved-goal, kem-ntt-loop-len-preserved-goal, kem-ntt-returns-goal,
     kem-inv_ntt-loop-j-preserved-goal, kem-inv_ntt-loop-start-preserved-goal, kem-inv_ntt-loop-len-preserved-goal, kem-inv_ntt-loop-i-preserved-goal, kem-inv_ntt-returns-goal
 from Rattle.rattle_tls_mlkem.crate.proofs.Poly use
-    elem-at, length-each, each-at, under-each, under-from,
-    under-at, under-set, under-take, under-drop, under-append, both-at, length-both, length-take, blockwise-nil, blockwise-cons
+    elem-at, length-each, each-at, under-each, under-at, under-set, both-at, length-both, length-take, blockwise-nil, blockwise-cons
 
 -- One more step of a block.
 pub fly-step : (f g : ℕ → ℕ → ℕ) (n s j : ℕ) (xs ys : List ℕ) → ((t : ℕ) → get_or ys t 0 ≡ fly f g n s j xs t) → j < n → s + n + j < length ys

@@ -3,8 +3,7 @@
 -- For bytes the two are the same.
 from RattleGenerated.Prelude use ThisTarget
 mod Keycheck ⦃this_target : ThisTarget⦄ where
-from RattleGenerated.Prelude use
-    Bool, true, eqb, List, ℕ, length, take, drop, ◌&&◌, ◌<◌, ◌≡◌, ◌*◌, ◌%◌
+from RattleGenerated.Prelude use Bool, true, eqb, List, ℕ, length, drop, ◌&&◌, ◌<◌, ◌≡◌, ◌*◌, ◌%◌
 from std.Path use ap, sym, ◌∙◌
 from native.List use length-drop
 from Rattle.rattle_tls_mlkem.specs use Q, under, all_bits, numbers, byte_encode, byte_decode, byte_decode12, key_part, key_ok

@@ -4,18 +4,18 @@ from RattleGenerated.Prelude use ThisTarget
 mod Sampling ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use suc, zero, bit_and, bit_or
 from RattleGenerated.Prelude use
-    ◌⊎◌, ◌≢◌, ◌&&◌, Bool, true, false, cond, eqb, leb, ltb, inl, inr, List, ℕ, [], refl, length, take, drop,
-    ◌<◌, ◌∷◌, ◌≡◌, ◌/◌, ◌-◌, ◌+◌, ◌*◌, ◌%◌, ◌^◌, ◌++◌, ◌≤◌
+    ◌⊎◌, ◌≢◌, true, cond, ltb, inl, inr, List, ℕ, [], refl, length, take, drop, ◌<◌, ◌∷◌, ◌≡◌, ◌/◌, ◌-◌, ◌+◌, ◌*◌, ◌%◌, ◌^◌, ◌++◌, ◌≤◌
 from std.Path use ap, ap₂, sym, subst, ◌∙◌
 from std.List use append_assoc, append-nil
-from native.List use get_or, set, replicate, take-set_of_le, length-set, length-append, get_or-set_same, get_or-set-ne, ext_get_or, take-suc, drop-eq-get_or-cons, drop-drop,
-    get_or-take, length-drop, take_of_length-le, get_or-eq_default
+from native.List use
+    get_or, set, replicate, take-set_of_le, length-set, get_or-set_same, get_or-set-ne, ext_get_or, take-suc, drop-eq-get_or-cons, length-drop,
+    get_or-eq_default
 from native.Bits use bit_and-two-pow-sub-one, mul-two-pow-bit_or, bit_or_comm
-from Rattle.rattle_tls_mlkem.specs use Q, under, qsub, draws, picked, ones, cbd_from, all_bits, bits, shake128, shake256, noise, half_byte, four_bits
+from Rattle.rattle_tls_mlkem.specs use Q, under, qsub, draws, picked, ones, cbd_from, all_bits, bits, shake128, shake256, half_byte, four_bits
 from Rattle.rattle_tls_mlkem.crate.needs use
     kem-sample_ntt-loop-n-init-goal, kem-sample_ntt-loop-n-preserved-goal, kem-sample_ntt-returns-goal,
     kem-sample_cbd2-loop-i-init-goal, kem-sample_cbd2-loop-i-preserved-goal, kem-sample_cbd2-returns-goal
-from Rattle.rattle_tls_mlkem.crate.proofs.Poly use elem-at, under-nil, under-cons, under-more, under-set, under-zeros, length-take
+from Rattle.rattle_tls_mlkem.crate.proofs.Poly use elem-at, under-nil, under-cons, under-more, under-set, under-zeros
 from Rattle.rattle_tls_mlkem.crate.proofs.Bits use all-cons, byte-bits
 from Rattle.rattle_tls_mlkem.crate.proofs.Keccak use length-sponge
 

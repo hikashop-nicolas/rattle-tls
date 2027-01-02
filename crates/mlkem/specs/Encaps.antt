@@ -6,10 +6,6 @@ from RattleGenerated.Prelude use ◌&&◌, Bool, cond, eqb, ltb, length, List, [
 from Rattle.rattle_tls_mlkem.specs.Keccak use sha3_256, sha3_512, shake128, shake256
 from Rattle.rattle_tls_mlkem.specs.Poly use Q, qadd, qsub, under, each, both, ntt, inv_ntt, mul_ntts, compress_q, decompress_q, all_bits, byte_encode, byte_decode, byte_decode12
 
--- 256 numbers below q.
-abbrev pub is_poly : List ℕ → Bool
-is_poly f = eqb (length f) 256 && under Q f
-
 -- Algorithm 7, lines 5 to 7: every three bytes give two numbers.
 unfoldable pub draws : List ℕ → List ℕ
 draws [] = []

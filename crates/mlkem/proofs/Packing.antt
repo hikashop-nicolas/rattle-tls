@@ -2,21 +2,21 @@
 -- Algorithms 5 and 6 as the code runs them: four numbers in five bytes, two in one byte, two in three bytes.
 from RattleGenerated.Prelude use ThisTarget
 mod Packing ⦃this_target : ThisTarget⦄ where
-from Prim.Native.Nat use suc, zero, bit_and, bit_or
+from Prim.Native.Nat use suc, bit_and, bit_or
 from RattleGenerated.Prelude use
-    ◌⊎◌, ◌≢◌, Bool, true, false, cond, inl, inr, List, ℕ, [], Some, None, refl, length, take, drop,
-    ◌<◌, ◌∷◌, ◌≡◌, ◌/◌, ◌-◌, ◌+◌, ◌*◌, ◌%◌, ◌^◌, ◌++◌, ◌≤◌
+    Bool, true, false, cond, inl, inr, List, ℕ, [], Some, None, refl, length, take, drop, ◌<◌, ◌∷◌, ◌≡◌, ◌/◌, ◌-◌, ◌+◌, ◌*◌, ◌%◌, ◌^◌, ◌++◌, ◌≤◌
 from std.Path use ap, ap₂, sym, subst, ◌∙◌
 from std.List use append_assoc, append-nil
-from native.List use get_or, get_elem?, set, replicate, length-set, length-append, length-drop, get_or-set_same, get_or-set-ne, take-set_of_le, take-suc,
-    drop-eq-get_or-cons, get_or-take, get_or-drop, take_of_length-le
+from native.List use
+    get_or, get_elem?, set, length-set, length-append, length-drop, get_or-set_same, take-set_of_le, take-suc, drop-eq-get_or-cons, get_or-take,
+    get_or-drop, take_of_length-le
 from native.Nat use mod-eq_of_lt
 from native.Bits use bit_and-two-pow-sub-one, mul-two-pow-bit_or, bit_or_comm
-from Rattle.rattle_tls_mlkem.specs use Q, under, each, numbers, all_bits, bits, compress_q, byte_encode, byte_decode
+from Rattle.rattle_tls_mlkem.specs use Q, under, each, numbers, all_bits, bits, compress_q, byte_decode
 from Rattle.rattle_tls_mlkem.crate.needs use
     kem-encode_d10-loop-i-init-goal, kem-encode_d10-loop-i-preserved-goal, kem-encode_d10-returns-clause-unnamed-2-goal,
-    kem-encode_d4-loop-i-init-goal, kem-encode_d4-loop-i-preserved-goal, kem-encode_d4-returns-clause-unnamed-2-goal,
-    kem-decode_12_checked-loop-i-init-goal, kem-decode_12_checked-loop-i-preserved-goal, kem-decode_12_checked-returns-then-b-goal, kem-decode_12_checked-returns-goal
+    kem-encode_d4-loop-i-preserved-goal, kem-encode_d4-returns-clause-unnamed-2-goal, kem-decode_12_checked-loop-i-init-goal,
+    kem-decode_12_checked-loop-i-preserved-goal, kem-decode_12_checked-returns-then-b-goal, kem-decode_12_checked-returns-goal
 from Rattle.rattle_tls_mlkem.crate.proofs.Poly use elem-at, under-nil, under-head, under-more, under-append, under-at, each-at, length-each, length-take
 from Rattle.rattle_tls_mlkem.crate.proofs.Bits use join2, join3, join4, five, pair12, one-off, no-bits, numbers-zero, compress-lt
 from Rattle.rattle_tls_mlkem.crate.proofs.Sampling use above, below

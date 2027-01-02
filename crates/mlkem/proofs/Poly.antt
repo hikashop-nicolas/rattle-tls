@@ -3,14 +3,11 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Poly ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use suc, zero
-from RattleGenerated.Prelude use
-    ◌⊎◌, ◌≢◌, Bool, true, false, cond, eqb, leb, ltb, inl, inr, List, ℕ, [], Option, Some, None, refl, length, take, drop,
-    ◌&&◌, ◌<◌, ◌∷◌, ◌≡◌, ◌/◌, ◌-◌, ◌+◌, ◌*◌, ◌%◌, ◌^◌, ◌++◌, ◌≤◌
-from std.Path use ap, ap₂, sym, ◌∙◌
-from std.List use append_assoc, append-nil
-from native.List use get_or, get_elem?, set, replicate, length-append, length-drop, ext_get_or
+from RattleGenerated.Prelude use true, leb, List, ℕ, [], Some, refl, length, take, drop, ◌&&◌, ◌<◌, ◌∷◌, ◌≡◌, ◌-◌, ◌+◌, ◌*◌, ◌++◌
+from std.Path use ap, sym, ◌∙◌
+from native.List use get_or, get_elem?, set, replicate, length-append, length-drop
 pub from native.List use length-take_of_le as length-take
-from Rattle.rattle_tls_mlkem.specs use Q, under, each, both, blockwise, products, qadd, qmul, base0, base1
+from Rattle.rattle_tls_mlkem.specs use Q, under, each, both, blockwise, products, base0, base1
 
 -- Lists of numbers below n.
 pub under-nil : (n : ℕ) → under n [] ≡ true
@@ -90,10 +87,6 @@ pub blockwise-cons : (f g : ℕ → ℕ → ℕ → ℕ) (n z : ℕ) (zs xs : Li
 unfolding Rattle.rattle_tls_mlkem.specs.blockwise
 blockwise-cons f g n z zs xs = refl
 
--- Algorithm 12 with one product already reduced.
-pub inner-mod : (a b y : ℕ) → (a + (b % Q) * y) % Q ≡ (a + b * y) % Q
-inner-mod a b y = grind
-
 -- Algorithm 11.
 pub products-nil : (xs ys : List ℕ) → products [] xs ys ≡ []
 unfolding Rattle.rattle_tls_mlkem.specs.products
@@ -138,9 +131,6 @@ under-products (z ∷ r) (a ∷ b ∷ t) (c ∷ []) h g = grind (g)
 under-products (z ∷ r) (a ∷ b ∷ t) (c ∷ d ∷ u) h g =
     let i = under-products r t u (grind (h)) (grind (g)) in
     ap (under Q) (products-cons z a b c d r t u) ∙ under-more Q (base0 a b c d z) (base1 a b c d ∷ products r t u) grind (under-more Q (base1 a b c d) (products r t u) grind i)
-
-pub add-lt : (a b : ℕ) → qadd a b < Q
-add-lt a b = grind
 
 -- What one place of a list holds.
 pub under-at : (n : ℕ) (xs : List ℕ) (i : ℕ) → under n xs ≡ true → i < length xs → get_or xs i 0 < n
@@ -211,15 +201,6 @@ products-at (z ∷ r) (a ∷ b ∷ t) (c ∷ d ∷ u) (suc i) h g l =
     let e : 2 * suc i ≡ suc (suc (2 * i)) = omega in
     let f : 2 * suc i + 1 ≡ suc (suc (2 * i + 1)) = omega in
     (grind (products-cons z a b c d r t u, p.0, e, f), grind (products-cons z a b c d r t u, p.1, e, f))
-
--- Two lists with the same 2 n places.
-pub by-pairs : (n : ℕ) (xs ys : List ℕ) → length xs ≡ 2 * n → length ys ≡ 2 * n
-    → ((i : ℕ) → i < n → (get_or xs (2 * i) 0 ≡ get_or ys (2 * i) 0) × (get_or xs (2 * i + 1) 0 ≡ get_or ys (2 * i + 1) 0)) → xs ≡ ys
-by-pairs n xs ys h g e = ext_get_or 0 xs ys (h ∙ sym g) (λ j l.
-    let m : j / 2 < n = omega (l, h) in
-    let cases : (j ≡ 2 * (j / 2)) ⊎ (j ≡ 2 * (j / 2) + 1) = omega in
-    elim cases [ inl a ↦ ap (λ i. get_or xs i 0) a ∙ (e (j / 2) m).0 ∙ ap (λ i. get_or ys i 0) (sym a)
-      | inr a ↦ ap (λ i. get_or xs i 0) a ∙ (e (j / 2) m).1 ∙ ap (λ i. get_or ys i 0) (sym a) ])
 
 pub elem-at : {A : Type 0} (l : List A) (i : ℕ) (v d : A) → get_elem? l i ≡ Some v → get_or l i d ≡ v
 unfolding native.List.get_elem? native.List.get_or

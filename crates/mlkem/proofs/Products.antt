@@ -2,9 +2,7 @@
 -- Algorithms 11 and 12, added to what the accumulator holds.
 from RattleGenerated.Prelude use ThisTarget
 mod Products ⦃this_target : ThisTarget⦄ where
-from Prim.Native.Nat use suc, zero
-from RattleGenerated.Prelude use
-    ◌⊎◌, ◌≢◌, true, cond, ltb, inl, inr, List, ℕ, refl, length, ◌<◌, ◌≡◌, ◌/◌, ◌-◌, ◌+◌, ◌*◌, ◌%◌, ◌≤◌
+from RattleGenerated.Prelude use ◌⊎◌, ◌≢◌, true, inl, inr, List, ℕ, refl, length, ◌<◌, ◌≡◌, ◌-◌, ◌+◌, ◌*◌, ◌%◌
 from std.Path use ap, ap₂, sym, subst, ◌∙◌
 from native.List use get_or, set, length-set, get_or-set_same, get_or-set-ne, ext_get_or
 from native.Nat use add-mod, mod-mul-mod

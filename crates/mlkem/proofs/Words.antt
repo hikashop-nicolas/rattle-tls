@@ -2,12 +2,12 @@
 -- Arithmetic modulo 3329 without branches: each result is the one of the specification.
 from RattleGenerated.Prelude use ThisTarget
 mod Words ⦃this_target : ThisTarget⦄ where
-from Prim.Native.Nat use suc, zero, bit_and, bit_or
-from RattleGenerated.Prelude use ◌⊎◌, cond, eqb, inl, inr, ltb, refl, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≡◌, ◌≤◌
+from Prim.Native.Nat use bit_and, bit_or
+from RattleGenerated.Prelude use ◌⊎◌, cond, eqb, inl, inr, ltb, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≡◌, ◌≤◌
 from native.Nat use mul-le-mul
 from native.Bits use bit_and-two-pow-sub-one, zero-bit_or, bit_or-zero
-from std.Path use ap, ap₂, sym, ◌∙◌
-from Rattle.rattle_tls_mlkem.specs use Q, qadd, qsub, qmul, compress_q
+from std.Path use ap, ap₂, ◌∙◌
+from Rattle.rattle_tls_mlkem.specs use Q
 from Rattle.rattle_tls_mlkem.crate.needs use
     kem-add_q-returns-goal, kem-sub_q-returns-goal, kem-mul_q-returns-goal, kem-compress_u16-returns-goal
 

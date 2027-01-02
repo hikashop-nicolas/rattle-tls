@@ -4,11 +4,11 @@ from RattleGenerated.Prelude use ThisTarget
 mod Encrypt ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use suc, zero, bit_and
 from RattleGenerated.Prelude use
-    ◌⊎◌, ◌≢◌, ◌&&◌, Bool, true, false, cond, eqb, ltb, inl, inr, List, ℕ, [], Option, Some, None, refl, length, take, drop,
-    ◌<◌, ◌∷◌, ◌≡◌, ◌/◌, ◌-◌, ◌+◌, ◌*◌, ◌%◌, ◌^◌, ◌++◌, ◌≤◌
+    ◌⊎◌, ◌≢◌, Bool, true, false, cond, eqb, ltb, inl, inr, List, ℕ, [], Option, Some, None, refl, length, take, drop, ◌<◌, ◌∷◌, ◌≡◌, ◌/◌, ◌-◌, ◌+◌,
+    ◌*◌, ◌%◌, ◌^◌, ◌++◌, ◌≤◌
 from std.Path use ap, ap₂, sym, subst, ◌∙◌
-from std.List use append_assoc, append-nil
-from native.List use get_or, set, replicate, length-set, length-append, length-drop, get_or-set_same, get_or-set-ne, take_of_length-le, ext_get_or, get_or-replicate, length-replicate
+from std.List use append_assoc
+from native.List use get_or, set, replicate, get_or-set_same, get_or-set-ne, take_of_length-le, ext_get_or, get_or-replicate, length-replicate
 from native.Bits use bit_and-two-pow-sub-one
 from Rattle.rattle_tls_mlkem.specs use
     Q, under, each, both, qadd, ntt, inv_ntt, mul_ntts, GAMMAS, numbers, all_bits, compress_q, decompress_q, byte_encode, byte_decode, byte_decode12,
@@ -19,7 +19,7 @@ from Rattle.rattle_tls_mlkem.crate.needs use
     kem-kpke_encrypt-loop-idx-2-init-goal, kem-kpke_encrypt-loop-idx-2-preserved-goal,
     kem-kpke_encrypt-returns-then-n0-ne256-goal, kem-kpke_encrypt-returns-then-n1-ne256-goal, kem-kpke_encrypt-returns-then-n2-ne256-goal, kem-kpke_encrypt-returns-goal
 from Rattle.rattle_tls_mlkem.crate.proofs.Poly use under-products, elem-at, under-at, under-set, under-zeros, each-at, both-at, length-each, length-both, length-take
-from Rattle.rattle_tls_mlkem.crate.proofs.Products use length-mul, gammas-under
+from Rattle.rattle_tls_mlkem.crate.proofs.Products use length-mul
 from Rattle.rattle_tls_mlkem.crate.proofs.Bits use all-cons, eight, half-q, each-mod, length-numbers
 
 pub cond-some : (b : Bool) (x y : List ℕ) → Some y ≡ cond b (Some x) None → (b ≡ true) × (y ≡ x)
@@ -148,9 +148,6 @@ opened ek m r t0 t1 t2 rho y0 y1 y2 l p0 p1 p2 hr h0 h1 h2 =
       ∙ ap₂ (λ t w. encrypt t0 t w (drop 1152 ek) m r) b.1 c.1
       ∙ ap₂ (λ h y. encrypt_y t0 t1 t2 h m r y (ntt (noise r 1)) (ntt (noise r 2))) (sym hr) (sym h0)
       ∙ ap₂ (λ y z. encrypt_y t0 t1 t2 rho m r y0 y z) (sym h1) (sym h2)
-
-pub noise-under : (r : List ℕ) (n : ℕ) (y : List ℕ) → y ≡ noise r n → under Q y ≡ true → under Q (noise r n) ≡ true
-noise-under r n y e u = ap (under Q) (sym e) ∙ u
 
 pub kem-kpke_encrypt-loop-i-init {𝓁} : kem-kpke_encrypt-loop-i-init-goal {𝓁}
 unfolding Rattle.rattle_tls_mlkem.specs.rows

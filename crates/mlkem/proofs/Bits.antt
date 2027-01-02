@@ -3,17 +3,14 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Bits ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use suc, zero
-from RattleGenerated.Prelude use
-    ◌⊎◌, ◌≢◌, Bool, true, false, cond, eqb, leb, ltb, inl, inr, List, ℕ, [], Option, Some, None, refl, length, take, drop,
-    ◌&&◌, ◌<◌, ◌∷◌, ◌≡◌, ◌/◌, ◌-◌, ◌+◌, ◌*◌, ◌%◌, ◌^◌, ◌++◌, ◌≤◌
-from std.Path use ap, ap₂, sym, ◌∙◌
-from std.List use append_assoc, append-nil
+from RattleGenerated.Prelude use true, List, ℕ, [], refl, length, take, drop, ◌<◌, ◌∷◌, ◌≡◌, ◌/◌, ◌-◌, ◌+◌, ◌*◌, ◌%◌, ◌^◌, ◌++◌
+from std.Path use ap, sym, ◌∙◌
+from std.List use append_assoc
 from native.List use length-append, length-drop
 from native.Nat use div-div-eq-div-mul, mod-add-div
-from Rattle.rattle_tls_mlkem.specs use
-    Q, under, each, bits, number, all_bits, numbers, compress_q, decompress_q, byte_encode, byte_decode, byte_decode12, key_part, key_ok
+from Rattle.rattle_tls_mlkem.specs use Q, under, each, bits, number, all_bits, numbers, compress_q, decompress_q
 from Rattle.rattle_tls_mlkem.crate.proofs.Poly use
-    under-nil, under-head, under-more, under-append, under-take, under-drop, under-each, each-nil, each-cons, length-each, length-take
+    under-nil, under-head, under-more, under-append, under-take, under-drop, each-nil, each-cons, length-take
 
 pub bits-zero : (a : ℕ) → bits 0 a ≡ []
 unfolding Rattle.rattle_tls_mlkem.specs.bits

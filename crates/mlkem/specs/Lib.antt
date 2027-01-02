@@ -17,7 +17,7 @@ pub from Rattle.rattle_tls_mlkem.specs.Poly use
     compress_q, decompress_q, byte_encode, byte_decode, byte_decode12
 unfoldable pub from Rattle.rattle_tls_mlkem.specs.Encaps use draws, picked, ones, cbd_from
 pub from Rattle.rattle_tls_mlkem.specs.Encaps use
-    is_poly, all256, sample_ntt, sample_cbd, noise, dot, dot_opt, column, u_bytes, u_part, v_part, in_a_row, encrypt_y, encrypt,
+    all256, sample_ntt, sample_cbd, noise, dot, dot_opt, column, u_bytes, u_part, v_part, in_a_row, encrypt_y, encrypt,
     key_part, key_ok, encrypt_key, with_key, encaps_g, encaps
 unfoldable pub from Rattle.rattle_tls_mlkem.specs.Steps use ntt_left, inv_left, glue, rows
 pub from Rattle.rattle_tls_mlkem.specs.Steps use up_zetas, down_zetas, fly, four_bits, half_byte, half_bit, row
