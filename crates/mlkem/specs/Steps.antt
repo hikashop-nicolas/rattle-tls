@@ -1,9 +1,10 @@
 -- SPDX-License-Identifier: Apache-2.0
 -- Where the loops of the transforms stand. Used by the invariants only, no contract mentions these.
 from Prim.Native.Nat use suc, zero
-from RattleGenerated.Prelude use ◌&&◌, List, ℕ, cond, leb, ltb, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌%◌, ◌^◌, take, drop
+from RattleGenerated.Prelude use ◌&&◌, List, [], Option, Some, None, ◌++◌, ℕ, cond, leb, ltb, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌%◌, ◌^◌, take, drop
 from native.List use get_or
-from Rattle.rattle_tls_mlkem.specs.Poly use qsub, ZETAS, ZETAS_DOWN, ntt_pass, inv_pass
+from Rattle.rattle_tls_mlkem.specs.Encaps use column, u_part, noise
+from Rattle.rattle_tls_mlkem.specs.Poly use decompress_q, qsub, ZETAS, ZETAS_DOWN, ntt_pass, inv_pass
 
 -- The last p passes of the transform, and of its inverse without the final product.
 unfoldable pub ntt_left : ℕ → List ℕ → List ℕ
@@ -32,3 +33,20 @@ four_bits v = qsub (v % 2 + v / 2 % 2) (v / 4 % 2 + v / 8 % 2)
 
 abbrev pub half_byte : List ℕ → ℕ → ℕ
 half_byte b i = four_bits (get_or b (i / 2) 0 / 2 ^ (i % 2 * 4))
+
+-- The coefficient that bit t of a message gives.
+abbrev pub half_bit : List ℕ → ℕ → ℕ
+half_bit m t = decompress_q 1 (get_or m (t / 8) 0 / 2 ^ (t % 8) % 2)
+
+-- The bytes of the polynomials 0 to n - 1 of u.
+abbrev pub row : List ℕ → List ℕ → List ℕ → List ℕ → List ℕ → ℕ → Option (List ℕ)
+row rho r y0 y1 y2 i = u_part (column rho i y0 y1 y2) (noise r (3 + i))
+
+unfoldable pub glue : Option (List ℕ) → Option (List ℕ) → Option (List ℕ)
+glue None b = None
+glue (Some a) None = None
+glue (Some a) (Some b) = Some (a ++ b)
+
+unfoldable pub rows : List ℕ → List ℕ → List ℕ → List ℕ → List ℕ → ℕ → Option (List ℕ)
+rows rho r y0 y1 y2 zero = Some []
+rows rho r y0 y1 y2 (suc n) = glue (rows rho r y0 y1 y2 n) (row rho r y0 y1 y2 n)

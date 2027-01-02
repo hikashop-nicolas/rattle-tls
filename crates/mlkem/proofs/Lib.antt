@@ -12,9 +12,11 @@ pub mod Transform
 pub mod Sampling
 pub mod Products
 pub mod Packing
+pub mod Encrypt
+pub mod Encaps
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 from Prim.Native.Nat use ℕ, zero, suc
-from std.Path use ◌∙◌, ap, subst, sym
+from std.Path use ◌∙◌, ap, ap₂, subst, sym
 from std.List use append_assoc, append-nil
 from RattleGenerated.Prelude use
     List, [], bit_and, bit_or, length, take, drop, ◌%◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌≢◌, ◌⊎◌, inl, inr, refl, cond, eqb, ltb, Some, None
@@ -24,7 +26,8 @@ from native.List use
 from native.Bits use bit_and-two-pow-sub-one, zero-bit_or, bit_or-zero
 from Rattle.core.specs.Traits.Clone use Appends, Equal, all_equal, same
 from Rattle.rattle_tls_mlkem.crate.proofs.Keccak use elem-get, length-sponge
-from Rattle.rattle_tls_mlkem.specs use sha3_256, sha3_512, shake256, public_key, checked
+from Rattle.rattle_tls_mlkem.specs use sha3_256, sha3_512, shake256, public_key, checked, encaps, encaps_g, encrypt_key, with_key
+from Rattle.rattle_tls_mlkem.crate.proofs.Encaps use length-encaps
 from Rattle.rattle_tls_mlkem.crate.needs use
     kem-mlkem_ct_select_32-loop-i-preserved-goal,
     kem-mlkem_ct_select_32-returns-clause-exact-goal,
@@ -153,11 +156,14 @@ kem-mlkem768_encaps-returns-clause-exact k =
             k.ranges.m-length k.sha3_256-h.range-length k.ranges-returned-g_in.g_in-length
             (k.index.ensures.value.1 ∙ ap (λ x. x ++ drop 32 (replicate 64 0)) k.copy_from_slice.ensures.value)
             (k.index-2.ensures.value.1 ∙ ap (λ x. (take 32 (take 64 k.borrow-index.new) ++ x) ++ drop 64 k.borrow-index.new) k.copy_from_slice-2.ensures.value) in
-    let k_eq : k.borrow-copy_from_slice.new ≡ take 32 (sha3_512 (k.args.m.now ++ sha3_256 k.args.ek.now)) =
-        grind (k.copy_from_slice-3.ensures.value, k.index-3.ensures.value, k.sha3_512-g.ensures.exact, gin_eq, k.sha3_256-h.ensures.exact) in
-    let lct : length k.in_ok-ct.field-0 ≡ 1088 = k.kpke_encrypt-ct.ensures.value.1 k.in_ok-ct.field-0 k.in_ok-ct.is in
-    (λ ne. absurd (ne lek),
-     λ kv ctv eq. grind (eq, lek, lct, k_eq))
+    let g_eq : k.sha3_512-g.result ≡ sha3_512 (k.args.m.now ++ sha3_256 k.args.ek.now) =
+        k.sha3_512-g.ensures.exact ∙ ap sha3_512 (gin_eq ∙ ap (λ h. k.args.m.now ++ h) k.sha3_256-h.ensures.exact) in
+    let k_eq : k.borrow-copy_from_slice.new ≡ take 32 k.sha3_512-g.result = k.copy_from_slice-3.ensures.value ∙ k.index-3.ensures.value in
+    let r_eq : k.borrow-copy_from_slice-2.new ≡ drop 32 k.sha3_512-g.result =
+        k.copy_from_slice-4.ensures.value ∙ k.index-4.ensures.value ∙ drop-of-between-end 32 64 k.sha3_512-g.result k.sha3_512-g.range-length in
+    let ct_eq : Some k.in_ok-ct.field-0 ≡ encrypt_key k.args.ek.now k.args.m.now (drop 32 k.sha3_512-g.result) =
+        sym k.in_ok-ct.is ∙ k.kpke_encrypt-ct.ensures.value ∙ ap (encrypt_key k.args.ek.now k.args.m.now) r_eq in
+    ap₂ with_key k_eq ct_eq ∙ ap (encaps_g k.args.ek.now k.args.m.now) g_eq
 
 pub kem-mlkem768_decaps-returns-clause-exact {𝓁} : kem-mlkem768_decaps-returns-clause-exact-goal {𝓁}
 kem-mlkem768_decaps-returns-clause-exact k =
@@ -218,7 +224,8 @@ kem-x25519mlkem768_client_keygen-returns-clause-exact k =
 pub kem-x25519mlkem768_server_encaps-returns-clause-exact {𝓁} : kem-x25519mlkem768_server_encaps-returns-clause-exact-goal {𝓁}
 kem-x25519mlkem768_server_encaps-returns-clause-exact k =
     let lcs : length k.args.client_share.now ≡ 1216 = grind only (k.len.ensures.value, k.if-len-ne1216.is) in
-    let enc = k.mlkem768_encaps-ss_kem.ensures.exact.1 k.in_ok-ss_kem.field-0.0 k.in_ok-ss_kem.field-0.1 k.in_ok-ss_kem.is in
+    let same = sym k.mlkem768_encaps-ss_kem.ensures.exact ∙ k.in_ok-ss_kem.is in
+    let enc = length-encaps k.index.result.now k.args.kem_coin.now k.in_ok-ss_kem.field-0.0 k.in_ok-ss_kem.field-0.1 same in
     let lct : length k.in_ok-ss_kem.field-0.1 ≡ 1088 = enc.1 in
     let sh1 : k.borrow-extend_from_slice.new ≡ k.in_ok-ss_kem.field-0.1 =
         appends-eq k.extend_from_slice.ensures.value ∙ grind only (k.with_capacity-srv_share.ensures.value, k.as_slice.ensures.value) in
@@ -238,9 +245,12 @@ kem-x25519mlkem768_server_encaps-returns-clause-exact k =
         (lcs,
          grind only (sheq, sh2, lengths, lct, k.x25519_public_key-srv_x_pub.range-length),
          ap (drop 1088) (sheq ∙ sh2) ∙ drop-left 1088 k.in_ok-ss_kem.field-0.1 k.x25519_public_key-srv_x_pub.result lct ∙ k.x25519_public_key-srv_x_pub.ensures.value,
-         ap (take 32) (sseq ∙ ss_eq) ∙ take-left 32 k.in_ok-ss_kem.field-0.0 k.in_ok-ss_x.field-0 k.ranges-value-field-0.value-field-0-length ∙ enc.2 ∙ ap (λ x. take 32 (sha3_512 (k.args.kem_coin.now ++ sha3_256 x))) k.index.ensures.value,
+         ap (take 32) (sseq ∙ ss_eq) ∙ take-left 32 k.in_ok-ss_kem.field-0.0 k.in_ok-ss_x.field-0 k.ranges-value-field-0.value-field-0-length ∙ enc.0 ∙ ap (λ x. take 32 (sha3_512 (k.args.kem_coin.now ++ sha3_256 x))) k.index.ensures.value,
          ap Some (ap (drop 32) (sseq ∙ ss_eq) ∙ drop-left 32 k.in_ok-ss_kem.field-0.0 k.in_ok-ss_x.field-0 k.ranges-value-field-0.value-field-0-length)
-           ∙ sym k.in_ok-ss_x.is ∙ k.x25519_checked-ss_x.ensures.value ∙ ap (checked k.args.x_priv.now) px_eq))
+           ∙ sym k.in_ok-ss_x.is ∙ k.x25519_checked-ss_x.ensures.value ∙ ap (checked k.args.x_priv.now) px_eq,
+         ap (λ x. encaps x k.args.kem_coin.now) (sym k.index.ensures.value) ∙ same
+           ∙ ap₂ (λ a c. Some (a, c)) (sym (ap (take 32) (sseq ∙ ss_eq) ∙ take-left 32 k.in_ok-ss_kem.field-0.0 k.in_ok-ss_x.field-0 k.ranges-value-field-0.value-field-0-length))
+               (sym (ap (take 1088) (sheq ∙ sh2) ∙ take-left 1088 k.in_ok-ss_kem.field-0.1 k.x25519_public_key-srv_x_pub.result lct))))
 
 pub kem-x25519mlkem768_client_decaps-returns-clause-exact {𝓁} : kem-x25519mlkem768_client_decaps-returns-clause-exact-goal {𝓁}
 kem-x25519mlkem768_client_decaps-returns-clause-exact k =

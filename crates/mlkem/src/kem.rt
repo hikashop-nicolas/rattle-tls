@@ -566,7 +566,8 @@ pub fn x25519mlkem768_server_encaps(
             (length client_share.now ≡ 1216) × (length sh ≡ 1120)
             × (drop 1088 sh ≡ specs.public_key x_priv.now)
             × (take 32 ss ≡ take 32 (specs.sha3_512 (kem_coin.now ++ specs.sha3_256 (take 1184 client_share.now))))
-            × (Some (drop 32 ss) ≡ specs.checked x_priv.now (drop 1184 client_share.now)))
+            × (Some (drop 32 ss) ≡ specs.checked x_priv.now (drop 1184 client_share.now))
+            × (specs.encaps (take 1184 client_share.now) kem_coin.now ≡ Some (take 32 ss, take 1088 sh)))
     }
 {
     if client_share.len() != X25519MLKEM768_CLIENT_SHARE_LEN { return None; }

@@ -4,14 +4,14 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ℕ
-from RattleGenerated.Prelude use length, ◌≡◌, ◌+◌, ◌*◌, ◌-◌, ◌/◌, ◌≤◌, ◌<◌, ◌%◌, ◌++◌, ◌⊎◌, ◌^◌, cond, eqb, ltb, true, bit_and, ⊤, take, drop
+from RattleGenerated.Prelude use length, ◌≡◌, ◌+◌, ◌*◌, ◌-◌, ◌/◌, ◌≤◌, ◌<◌, ◌%◌, ◌++◌, ◌⊎◌, ◌^◌, cond, eqb, ltb, true, bit_and, ⊤, Some, take, drop
 from native.List use get_or
 from Prim.Native.Nat use suc
 from Rattle.rattle_tls_mlkem.specs use
     theta_c, theta_d, theta_apply, rho_pi_steps, chi_steps, keccak_rounds,
     xor_bytes, absorb_blocks, squeeze_bytes, squeeze_blocks,
     Q, under, blockwise, plus_z, less_z, sum_z, gap_z, qmul, ntt, ntt_left, inv_left, up_zetas, down_zetas, fly,
-    qadd, mul_ntts, draws, picked, half_byte, numbers, all_bits, each, compress_q, byte_encode, byte_decode
+    qadd, mul_ntts, draws, picked, half_byte, numbers, all_bits, each, compress_q, byte_encode, byte_decode, rows, half_bit
 from Rattle.rattle_tls_mlkem.crate.given use
     keccak-keccak_theta_c-given,
     keccak-keccak_theta_d-given,
@@ -116,9 +116,12 @@ kem-encode_d4 = record {
 
 abbrev pub kem-kpke_encrypt {𝓁} : kem-kpke_encrypt-given {𝓁, _}
 kem-kpke_encrypt = record {
-    loop-i = λ now. (now.i ≤ 3) × (length now.ct ≡ 320 * now.i);
-    loop-idx = λ _. ⊤;
-    loop-idx-2 = λ _. ⊤;
+    loop-i = λ now. (now.i ≤ 3) × (length now.ct ≡ 320 * now.i) × (rows now.rho now.args.r.now now.y0 now.y1 now.y2 now.i ≡ Some now.ct);
+    loop-idx = λ now. (now.idx ≤ 256) × (under Q now.acc-initial ≡ true → under Q now.e1 ≡ true → (under Q now.acc ≡ true)
+        × ((t : ℕ) → get_or now.acc t 0 ≡ cond (ltb t now.idx) (qadd (get_or now.acc-initial t 0) (get_or now.e1 t 0)) (get_or now.acc-initial t 0)));
+    loop-idx-2 = λ now. (now.idx ≤ 256) × (under Q now.accv-initial ≡ true → under Q now.e2 ≡ true → (under Q now.accv ≡ true)
+        × ((t : ℕ) → get_or now.accv t 0
+          ≡ cond (ltb t now.idx) (qadd (qadd (get_or now.accv-initial t 0) (get_or now.e2 t 0)) (half_bit now.args.m.now t)) (get_or now.accv-initial t 0)));
 }
 
 abbrev pub kem-mlkem768_keygen {𝓁} : kem-mlkem768_keygen-given {𝓁, _}

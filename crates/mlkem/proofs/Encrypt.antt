@@ -1,0 +1,425 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Algorithm 14: the code adds into one array and appends to one vector what the specification writes as one expression.
+from RattleGenerated.Prelude use ThisTarget
+mod Encrypt ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, zero, bit_and
+from RattleGenerated.Prelude use
+    ◌⊎◌, ◌≢◌, ◌&&◌, Bool, true, false, cond, eqb, ltb, inl, inr, List, ℕ, [], Option, Some, None, refl, length, take, drop,
+    ◌<◌, ◌∷◌, ◌≡◌, ◌/◌, ◌-◌, ◌+◌, ◌*◌, ◌%◌, ◌^◌, ◌++◌, ◌≤◌
+from std.Path use ap, ap₂, sym, subst, ◌∙◌
+from std.List use append_assoc, append-nil
+from native.List use get_or, set, replicate, length-set, length-append, length-drop, get_or-set_same, get_or-set-ne, take_of_length-le, ext_get_or, get_or-replicate, length-replicate
+from native.Bits use bit_and-two-pow-sub-one
+from Rattle.rattle_tls_mlkem.specs use
+    Q, under, each, both, qadd, ntt, inv_ntt, mul_ntts, GAMMAS, numbers, all_bits, compress_q, decompress_q, byte_encode, byte_decode, byte_decode12,
+    draws, picked, shake128, noise, dot, dot_opt, column, u_bytes, u_part, v_part, in_a_row, key_part, key_ok, encrypt, encrypt_y, encrypt_key, half_bit, row, rows, glue
+from Rattle.rattle_tls_mlkem.specs use sample_ntt as drawn
+from Rattle.rattle_tls_mlkem.crate.needs use
+    kem-kpke_encrypt-loop-i-init-goal, kem-kpke_encrypt-loop-i-preserved-goal, kem-kpke_encrypt-loop-idx-init-goal, kem-kpke_encrypt-loop-idx-preserved-goal,
+    kem-kpke_encrypt-loop-idx-2-init-goal, kem-kpke_encrypt-loop-idx-2-preserved-goal,
+    kem-kpke_encrypt-returns-then-n0-ne256-goal, kem-kpke_encrypt-returns-then-n1-ne256-goal, kem-kpke_encrypt-returns-then-n2-ne256-goal, kem-kpke_encrypt-returns-goal
+from Rattle.rattle_tls_mlkem.crate.proofs.Poly use under-products, elem-at, under-at, under-set, under-zeros, each-at, both-at, length-each, length-both, length-take
+from Rattle.rattle_tls_mlkem.crate.proofs.Products use length-mul, gammas-under
+from Rattle.rattle_tls_mlkem.crate.proofs.Bits use all-cons, eight, half-q, each-mod, length-numbers
+
+pub cond-some : (b : Bool) (x y : List ℕ) → Some y ≡ cond b (Some x) None → (b ≡ true) × (y ≡ x)
+cond-some false x y h = grind (h)
+cond-some true x y h = (refl, grind (h))
+
+bit-first : (n x : ℕ) (r : List ℕ) → numbers 1 (8 * suc n) (all_bits 8 (x ∷ r)) ≡ (x % 2) ∷ (x / 2 % 2) ∷ (x / 4 % 2) ∷ (x / 8 % 2)
+    ∷ (x / 16 % 2) ∷ (x / 32 % 2) ∷ (x / 64 % 2) ∷ (x / 128 % 2) ∷ numbers 1 (8 * n) (all_bits 8 r)
+bit-first n x r = ap₂ (numbers 1) {x = 8 * suc n} {y = suc (suc (suc (suc (suc (suc (suc (suc (8 * n))))))))} omega (all-cons 8 x r) ∙ eight (8 * n) x (all_bits 8 r)
+
+-- Bit t of the message.
+pub bit-at : (n : ℕ) (b : List ℕ) (t : ℕ) → length b ≡ n → t < 8 * n → get_or (numbers 1 (8 * n) (all_bits 8 b)) t 0 ≡ get_or b (t / 8) 0 / 2 ^ (t % 8) % 2
+bit-at zero b t h l = absurd (omega (l))
+bit-at (suc n) [] t h l = absurd (grind (h))
+bit-at (suc n) (x ∷ r) zero h l = ap (λ l. get_or l 0 0) (bit-first n x r) ∙ ap (λ y. y % 2) {x = x} {y = x / 2 ^ (0 % 8)} omega
+bit-at (suc n) (x ∷ r) (suc zero) h l = ap (λ l. get_or l 1 0) (bit-first n x r) ∙ ap (λ y. y % 2) {x = x / 2} {y = x / 2 ^ (1 % 8)} omega
+bit-at (suc n) (x ∷ r) (suc (suc zero)) h l = ap (λ l. get_or l 2 0) (bit-first n x r) ∙ ap (λ y. y % 2) {x = x / 4} {y = x / 2 ^ (2 % 8)} omega
+bit-at (suc n) (x ∷ r) (suc (suc (suc zero))) h l = ap (λ l. get_or l 3 0) (bit-first n x r) ∙ ap (λ y. y % 2) {x = x / 8} {y = x / 2 ^ (3 % 8)} omega
+bit-at (suc n) (x ∷ r) (suc (suc (suc (suc zero)))) h l = ap (λ l. get_or l 4 0) (bit-first n x r) ∙ ap (λ y. y % 2) {x = x / 16} {y = x / 2 ^ (4 % 8)} omega
+bit-at (suc n) (x ∷ r) (suc (suc (suc (suc (suc zero))))) h l = ap (λ l. get_or l 5 0) (bit-first n x r) ∙ ap (λ y. y % 2) {x = x / 32} {y = x / 2 ^ (5 % 8)} omega
+bit-at (suc n) (x ∷ r) (suc (suc (suc (suc (suc (suc zero)))))) h l = ap (λ l. get_or l 6 0) (bit-first n x r) ∙ ap (λ y. y % 2) {x = x / 64} {y = x / 2 ^ (6 % 8)} omega
+bit-at (suc n) (x ∷ r) (suc (suc (suc (suc (suc (suc (suc zero))))))) h l = ap (λ l. get_or l 7 0) (bit-first n x r) ∙ ap (λ y. y % 2) {x = x / 128} {y = x / 2 ^ (7 % 8)} omega
+bit-at (suc n) (x ∷ r) (suc (suc (suc (suc (suc (suc (suc (suc j)))))))) h l = ap (λ l. get_or l (suc (suc (suc (suc (suc (suc (suc (suc j)))))))) 0) (bit-first n x r) ∙ bit-at n r j (grind (h)) (omega (l))
+    ∙ sym (ap (λ a. get_or (x ∷ r) a 0 / 2 ^ ((suc (suc (suc (suc (suc (suc (suc (suc j)))))))) % 8) % 2) {x = (suc (suc (suc (suc (suc (suc (suc (suc j)))))))) / 8} {y = suc (j / 8)} omega
+      ∙ ap (λ e. get_or r (j / 8) 0 / 2 ^ e % 2) {x = (suc (suc (suc (suc (suc (suc (suc (suc j)))))))) % 8} {y = j % 8} omega)
+
+-- A sum that starts at zero.
+pub from-zero : (M : List ℕ) → length M ≡ 256 → under Q M ≡ true → both qadd (replicate 256 0) M ≡ M
+from-zero M l u =
+    let z : length (replicate 256 0) ≡ 256 = length-replicate 256 0 in
+    ext_get_or 0 (both qadd (replicate 256 0) M) M (length-both qadd (replicate 256 0) M (z ∙ sym l) ∙ z ∙ sym l) (λ t h.
+      let ht : t < 256 = omega (h, length-both qadd (replicate 256 0) M (z ∙ sym l), z) in
+      let m = under-at Q M t u (omega (ht, l)) in
+      both-at qadd (replicate 256 0) M t (omega (ht, z)) (omega (ht, l)) ∙ ap (λ a. qadd a (get_or M t 0)) (get_or-replicate 0 0 256 ht) ∙ omega (m))
+
+-- What the sampling loop returned, as the specification's answer.
+pub drawn-all : (A : List ℕ) (n : ℕ) (seed : List ℕ) → take n A ≡ picked 256 (draws (shake128 seed 840)) → length A ≡ 256 → n ≡ 256 → drawn seed ≡ Some A
+drawn-all A n seed h l e =
+    let p : picked 256 (draws (shake128 seed 840)) ≡ A = sym h ∙ take_of_length-le A (omega (l, e)) in
+    ap (λ a. cond (eqb (length a) 256) (Some a) None) p ∙ ap (λ m. cond (eqb m 256) (Some A) None) l
+
+pub drawn-few : (A : List ℕ) (n : ℕ) (seed : List ℕ) → take n A ≡ picked 256 (draws (shake128 seed 840)) → n ≤ 256 → length A ≡ 256 → n ≢ 256 → drawn seed ≡ None
+drawn-few A n seed h m l e =
+    let p : length (picked 256 (draws (shake128 seed 840))) ≡ n = ap length (sym h) ∙ length-take n A (omega (l, m)) in
+    grind only (p, e)
+
+-- The code stops at the first polynomial it cannot fill.
+pub no-first : (a b c : Option (List ℕ)) (y0 y1 y2 : List ℕ) → a ≡ None → dot_opt a b c y0 y1 y2 ≡ None
+no-first a b c y0 y1 y2 e = ap (λ a. dot_opt a b c y0 y1 y2) e
+
+pub no-second : (a b c : Option (List ℕ)) (y0 y1 y2 : List ℕ) → b ≡ None → dot_opt a b c y0 y1 y2 ≡ None
+no-second None b c y0 y1 y2 e = refl
+no-second (Some a) b c y0 y1 y2 e = ap (λ b. dot_opt (Some a) b c y0 y1 y2) e
+
+pub no-third : (a b c : Option (List ℕ)) (y0 y1 y2 : List ℕ) → c ≡ None → dot_opt a b c y0 y1 y2 ≡ None
+no-third None b c y0 y1 y2 e = refl
+no-third (Some a) None c y0 y1 y2 e = refl
+no-third (Some a) (Some b) c y0 y1 y2 e = ap (λ c. dot_opt (Some a) (Some b) c y0 y1 y2) e
+
+pub gone0 : (a b c : Option (List ℕ)) (v : List ℕ) → a ≡ None → in_a_row a b c v ≡ None
+gone0 a b c v e = ap (λ a. in_a_row a b c v) e
+
+pub gone1 : (a b c : Option (List ℕ)) (v : List ℕ) → b ≡ None → in_a_row a b c v ≡ None
+gone1 None b c v e = refl
+gone1 (Some a) b c v e = ap (λ b. in_a_row (Some a) b c v) e
+
+pub gone2 : (a b c : Option (List ℕ)) (v : List ℕ) → c ≡ None → in_a_row a b c v ≡ None
+gone2 None b c v e = refl
+gone2 (Some a) None c v e = refl
+gone2 (Some a) (Some b) c v e = ap (λ c. in_a_row (Some a) (Some b) c v) e
+
+pub gone : (rho r y0 y1 y2 v : List ℕ) (i : ℕ) → i < 3 → column rho i y0 y1 y2 ≡ None
+    → in_a_row (row rho r y0 y1 y2 0) (row rho r y0 y1 y2 1) (row rho r y0 y1 y2 2) v ≡ None
+gone rho r y0 y1 y2 v i h e =
+    let n : row rho r y0 y1 y2 i ≡ None = ap (λ c. u_part c (noise r (3 + i))) e in
+    let cases : (i ≡ 0) ⊎ ((i ≡ 1) ⊎ (i ≡ 2)) = omega (h) in
+    let R = row rho r y0 y1 y2 in
+    elim cases [
+        inl a ↦ gone0 (R 0) (R 1) (R 2) v (ap R (sym a) ∙ n)
+      | inr w ↦ elim w [ inl a ↦ gone1 (R 0) (R 1) (R 2) v (ap R (sym a) ∙ n) | inr a ↦ gone2 (R 0) (R 1) (R 2) v (ap R (sym a) ∙ n) ] ]
+
+pub glued : (a b c : Option (List ℕ)) (v x : List ℕ) → glue (glue (glue (Some []) a) b) c ≡ Some x → in_a_row a b c v ≡ Some (x ++ v)
+unfolding Rattle.rattle_tls_mlkem.specs.glue
+glued None b c v x h = absurd (grind only (h))
+glued (Some a) None c v x h = absurd (grind only (h))
+glued (Some a) (Some b) None v x h = absurd (grind only (h))
+glued (Some a) (Some b) (Some c) v x h = ap Some (sym (append_assoc a b (c ++ v)) ∙ sym (append_assoc (a ++ b) c v)) ∙ ap (λ l. cond true l l) (ap (λ o. glue o (Some v)) h)
+
+pub all-rows : (rho r y0 y1 y2 v x : List ℕ) → rows rho r y0 y1 y2 3 ≡ Some x
+    → in_a_row (row rho r y0 y1 y2 0) (row rho r y0 y1 y2 1) (row rho r y0 y1 y2 2) v ≡ Some (x ++ v)
+unfolding Rattle.rattle_tls_mlkem.specs.rows
+all-rows rho r y0 y1 y2 v x h = glued (row rho r y0 y1 y2 0) (row rho r y0 y1 y2 1) (row rho r y0 y1 y2 2) v x h
+
+pub next-row : (rho r y0 y1 y2 : List ℕ) (i : ℕ) (x b : List ℕ) → rows rho r y0 y1 y2 i ≡ Some x → row rho r y0 y1 y2 i ≡ Some b → rows rho r y0 y1 y2 (suc i) ≡ Some (x ++ b)
+unfolding Rattle.rattle_tls_mlkem.specs.rows Rattle.rattle_tls_mlkem.specs.glue
+next-row rho r y0 y1 y2 i x b h g = ap₂ glue h g
+
+-- The key passed the check, so nothing was reduced.
+abbrev pub Part : List ℕ → List ℕ → ℕ → Type 0
+Part ek t i = Some t ≡ cond (under Q (byte_decode 12 (key_part i ek))) (Some (byte_decode 12 (key_part i ek))) None
+
+pub part : (ek t : List ℕ) (i : ℕ) → Part ek t i → (under Q (byte_decode 12 (key_part i ek)) ≡ true) × (byte_decode12 (key_part i ek) ≡ t) × (under Q t ≡ true) × (length t ≡ 256)
+part ek t i h =
+    let V = byte_decode 12 (key_part i ek) in
+    let c = cond-some (under Q V) V t h in
+    (c.0, each-mod V c.0 ∙ sym c.1, ap (under Q) c.1 ∙ c.0, ap length c.1 ∙ length-numbers 12 256 (all_bits 8 (key_part i ek)))
+
+pub mask : (b : ℕ) → b < 2 → bit_and ((0 + 2 ^ 16 - b) % 2 ^ 16) 1665 ≡ b * 1665
+mask zero h = refl
+mask (suc zero) h = refl
+mask (suc (suc b)) h = absurd (omega (h))
+
+drop-of-between-end : (s e : ℕ) (l : List ℕ) → length l ≡ e → drop s (take e l) ≡ drop s l
+drop-of-between-end s e l h = ap (drop s) (take_of_length-le l (omega (h)))
+
+pub opened : (ek m r t0 t1 t2 rho y0 y1 y2 : List ℕ) → length ek ≡ 1184 → Part ek t0 0 → Part ek t1 1 → Part ek t2 2 → rho ≡ drop 1152 ek
+    → y0 ≡ ntt (noise r 0) → y1 ≡ ntt (noise r 1) → y2 ≡ ntt (noise r 2)
+    → encrypt_key ek m r ≡ in_a_row (row rho r y0 y1 y2 0) (row rho r y0 y1 y2 1) (row rho r y0 y1 y2 2) (v_part (dot t0 t1 t2 y0 y1 y2) (noise r 6) m)
+opened ek m r t0 t1 t2 rho y0 y1 y2 l p0 p1 p2 hr h0 h1 h2 =
+    let a = part ek t0 0 p0 in
+    let b = part ek t1 1 p1 in
+    let c = part ek t2 2 p2 in
+    let ok : key_ok ek ≡ true = grind only (l, a.0, b.0, c.0) in
+    ap (λ o. cond o (encrypt (byte_decode12 (key_part 0 ek)) (byte_decode12 (key_part 1 ek)) (byte_decode12 (key_part 2 ek)) (drop 1152 ek) m r) None) ok
+      ∙ ap (λ t. encrypt t (byte_decode12 (key_part 1 ek)) (byte_decode12 (key_part 2 ek)) (drop 1152 ek) m r) a.1
+      ∙ ap₂ (λ t w. encrypt t0 t w (drop 1152 ek) m r) b.1 c.1
+      ∙ ap₂ (λ h y. encrypt_y t0 t1 t2 h m r y (ntt (noise r 1)) (ntt (noise r 2))) (sym hr) (sym h0)
+      ∙ ap₂ (λ y z. encrypt_y t0 t1 t2 rho m r y0 y z) (sym h1) (sym h2)
+
+pub noise-under : (r : List ℕ) (n : ℕ) (y : List ℕ) → y ≡ noise r n → under Q y ≡ true → under Q (noise r n) ≡ true
+noise-under r n y e u = ap (under Q) (sym e) ∙ u
+
+pub kem-kpke_encrypt-loop-i-init {𝓁} : kem-kpke_encrypt-loop-i-init-goal {𝓁}
+unfolding Rattle.rattle_tls_mlkem.specs.rows
+kem-kpke_encrypt-loop-i-init k = (omega, ap length k.with_capacity-ct.ensures.value, ap Some (sym k.with_capacity-ct.ensures.value))
+
+pub kem-kpke_encrypt-loop-idx-init {𝓁} : kem-kpke_encrypt-loop-idx-init-goal {𝓁}
+kem-kpke_encrypt-loop-idx-init k = (omega, λ u v. (u, λ t. grind only))
+
+pub kem-kpke_encrypt-loop-idx-2-init {𝓁} : kem-kpke_encrypt-loop-idx-2-init-goal {𝓁}
+kem-kpke_encrypt-loop-idx-2-init k = (omega, λ u v. (u, λ t. grind only))
+
+-- One more place of a sum made in place.
+pub one-place : (A B : List ℕ) (f : ℕ → ℕ) (i j v : ℕ) → ((t : ℕ) → get_or A t 0 ≡ cond (ltb t i) (f t) (get_or B t 0)) → i < length A → v ≡ f i → j ≡ i + 1
+    → (t : ℕ) → get_or (set A i v) t 0 ≡ cond (ltb t j) (f t) (get_or B t 0)
+one-place A B f i j v h l e g t =
+    let cases : (t ≡ i) ⊎ (t ≢ i) = omega in
+    elim cases [
+        inl a ↦ ap (λ t. get_or (set A i v) t 0) a ∙ get_or-set_same A i v 0 l ∙ e ∙ ap f (sym a) ∙ grind only (a, g)
+      | inr a ↦ get_or-set-ne A i t v 0 (λ x. a (sym x)) ∙ h t ∙ grind only (a, g) ]
+
+pub kem-kpke_encrypt-loop-idx-preserved {𝓁} : kem-kpke_encrypt-loop-idx-preserved-goal {𝓁}
+kem-kpke_encrypt-loop-idx-preserved k =
+    let v = k.loop-idx.invariant in
+    let i = k.loop-idx.idx in
+    let hi = k.loop-idx-test.is in
+    let A = k.loop-idx.acc in
+    let B = k.borrow-inv_ntt.new in
+    let E = k.sample_cbd2-e1.result in
+    (omega (k.idx.is, hi), λ u w.
+      let h = v.1 u w in
+      let la = k.ranges-loop-idx.acc-length in
+      let a : k.element-acc.value ≡ get_or B i 0 = sym (elem-at A i k.element-acc.value 0 k.element-acc.is) ∙ h.1 i ∙ grind only in
+      let e : k.element-e1.value ≡ get_or E i 0 = sym (elem-at E i k.element-e1.value 0 k.element-e1.is) in
+      let qa : k.element-acc.value < Q = subst (λ z. z < Q) (elem-at A i k.element-acc.value 0 k.element-acc.is) (under-at Q A i h.0 (omega (la, hi))) in
+      let qe : k.element-e1.value < Q = subst (λ z. z < Q) (sym e) (under-at Q E i w (omega (k.sample_cbd2-e1.range-length, hi))) in
+      let s : k.add_q-acc.result ≡ qadd (get_or B i 0) (get_or E i 0) = k.add_q-acc.ensures.value qa qe ∙ ap₂ qadd a e in
+      (under-set Q i k.add_q-acc.result A h.0 (subst (λ z. z < Q) (sym s) omega),
+        one-place A B (λ t. qadd (get_or B t 0) (get_or E t 0)) i k.idx.result k.add_q-acc.result h.1 (omega (la, hi)) s k.idx.is))
+
+pub kem-kpke_encrypt-loop-idx-2-preserved {𝓁} : kem-kpke_encrypt-loop-idx-2-preserved-goal {𝓁}
+kem-kpke_encrypt-loop-idx-2-preserved k =
+    let v = k.loop-idx-2.invariant in
+    let i = k.loop-idx-2.idx in
+    let hi = k.loop-idx-2-test.is in
+    let A = k.loop-idx-2.accv in
+    let B = k.borrow-inv_ntt-2.new in
+    let E = k.sample_cbd2-e2.result in
+    let M = k.args.m.now in
+    (omega (k.idx.is, hi), λ u w.
+      let h = v.1 u w in
+      let la = k.ranges-loop-idx-2.accv-length in
+      let a : k.element-accv.value ≡ get_or B i 0 = sym (elem-at A i k.element-accv.value 0 k.element-accv.is) ∙ h.1 i ∙ grind only in
+      let e : k.element-e2.value ≡ get_or E i 0 = sym (elem-at E i k.element-e2.value 0 k.element-e2.is) in
+      let qa : k.element-accv.value < Q = subst (λ z. z < Q) (elem-at A i k.element-accv.value 0 k.element-accv.is) (under-at Q A i h.0 (omega (la, hi))) in
+      let qe : k.element-e2.value < Q = subst (λ z. z < Q) (sym e) (under-at Q E i w (omega (k.sample_cbd2-e2.range-length, hi))) in
+      let s : k.add_q.result ≡ qadd (get_or B i 0) (get_or E i 0) = k.add_q.ensures.value qa qe ∙ ap₂ qadd a e in
+      let x = get_or M (i / 8) 0 / 2 ^ (i % 8) in
+      let b : k.bit.result ≡ x % 2 = k.bit.is ∙ bit_and-two-pow-sub-one 1 (k.element-m.value / 2 ^ (i % 8)) ∙ ap (λ y. y / 2 ^ (i % 8) % 2) (sym (elem-at M (i / 8) k.element-m.value 0 k.element-m.is)) in
+      let mu : k.mu.result ≡ half_bit M i = k.mu.is ∙ ap (λ y. bit_and y 1665) k.wrapping_sub.ensures.value ∙ ap (λ b. bit_and ((0 + 2 ^ 16 - b) % 2 ^ 16) 1665) b ∙ mask (x % 2) omega ∙ sym (half-q x) in
+      let qm : k.mu.result < Q = subst (λ z. z < Q) (sym (mu ∙ half-q x)) omega in
+      let f : k.add_q-accv.result ≡ qadd (qadd (get_or B i 0) (get_or E i 0)) (half_bit M i) =
+        k.add_q-accv.ensures.value (subst (λ z. z < Q) (sym s) omega) qm ∙ ap₂ qadd s mu in
+      (under-set Q i k.add_q-accv.result A h.0 (subst (λ z. z < Q) (sym f) omega),
+        one-place A B (λ t. qadd (qadd (get_or B t 0) (get_or E t 0)) (half_bit M t)) i k.idx.result k.add_q-accv.result h.1 (omega (la, hi)) f k.idx.is))
+
+-- Three products added up in one array.
+pub summed : (a0 a1 a2 y0 y1 y2 s0 s1 s2 : List ℕ) → length a0 ≡ 256 → length y0 ≡ 256
+    → s0 ≡ both qadd (replicate 256 0) (mul_ntts a0 y0) → s1 ≡ both qadd s0 (mul_ntts a1 y1) → s2 ≡ both qadd s1 (mul_ntts a2 y2) → s2 ≡ dot a0 a1 a2 y0 y1 y2
+summed a0 a1 a2 y0 y1 y2 s0 s1 s2 la ly h0 h1 h2 =
+    let e = h0 ∙ from-zero (mul_ntts a0 y0) (length-mul a0 y0 la ly) (under-products GAMMAS a0 y0 la ly) in
+    h2 ∙ ap (λ s. both qadd s (mul_ntts a2 y2)) (h1 ∙ ap (λ s. both qadd s (mul_ntts a1 y1)) e)
+
+-- The array once every place is done.
+pub sum-done : (A B E : List ℕ) (i : ℕ) → length A ≡ 256 → length B ≡ 256 → length E ≡ 256 → 256 ≤ i
+    → ((t : ℕ) → get_or A t 0 ≡ cond (ltb t i) (qadd (get_or B t 0) (get_or E t 0)) (get_or B t 0)) → A ≡ both qadd B E
+sum-done A B E i la lb le hi h = ext_get_or 0 A (both qadd B E) (la ∙ sym (length-both qadd B E (lb ∙ sym le) ∙ lb)) (λ t l.
+    h t ∙ grind only (l, la, hi) ∙ sym (both-at qadd B E t (omega (l, la, lb)) (omega (l, la, le))))
+
+pub sums-done : (A B E m : List ℕ) (i : ℕ) → length A ≡ 256 → length B ≡ 256 → length E ≡ 256 → length m ≡ 32 → 256 ≤ i
+    → ((t : ℕ) → get_or A t 0 ≡ cond (ltb t i) (qadd (qadd (get_or B t 0) (get_or E t 0)) (half_bit m t)) (get_or B t 0))
+    → A ≡ both qadd (both qadd B E) (each (decompress_q 1) (byte_decode 1 m))
+sums-done A B E m i la lb le lm hi h =
+    let S = both qadd B E in
+    let N = byte_decode 1 m in
+    let H = each (decompress_q 1) N in
+    let ls : length S ≡ 256 = length-both qadd B E (lb ∙ sym le) ∙ lb in
+    let ln : length N ≡ 256 = length-numbers 1 256 (all_bits 8 m) in
+    let lh : length H ≡ 256 = length-each (decompress_q 1) N ∙ ln in
+    ext_get_or 0 A (both qadd S H) (la ∙ sym (length-both qadd S H (ls ∙ sym lh) ∙ ls)) (λ t l.
+      let lt : t < 256 = omega (l, la) in
+      let b : get_or H t 0 ≡ half_bit m t = each-at (decompress_q 1) N t (omega (lt, ln)) ∙ ap (decompress_q 1) (bit-at 32 m t lm lt) in
+      h t ∙ grind only (lt, hi)
+        ∙ sym (both-at qadd S H t (omega (lt, ls)) (omega (lt, lh)) ∙ ap₂ qadd (both-at qadd B E t (omega (lt, lb)) (omega (lt, le))) b))
+
+pub drawn-column : (rho : List ℕ) (i : ℕ) (a0 a1 a2 y0 y1 y2 : List ℕ) → drawn (rho ++ (i ∷ 0 ∷ [])) ≡ Some a0 → drawn (rho ++ (i ∷ 1 ∷ [])) ≡ Some a1
+    → drawn (rho ++ (i ∷ 2 ∷ [])) ≡ Some a2 → column rho i y0 y1 y2 ≡ Some (dot a0 a1 a2 y0 y1 y2)
+drawn-column rho i a0 a1 a2 y0 y1 y2 e0 e1 e2 =
+    ap (λ o. dot_opt o (drawn (rho ++ (i ∷ 1 ∷ []))) (drawn (rho ++ (i ∷ 2 ∷ []))) y0 y1 y2) e0 ∙ ap₂ (λ o p. dot_opt (Some a0) o p y0 y1 y2) e1 e2
+
+pub kem-kpke_encrypt-returns-then-n0-ne256 {𝓁} : kem-kpke_encrypt-returns-then-n0-ne256-goal {𝓁}
+kem-kpke_encrypt-returns-then-n0-ne256 k =
+    let r = k.args.r.now in
+    let rho = k.borrow-copy_from_slice.new in
+    let y0 = k.borrow-ntt.new in
+    let y1 = k.borrow-ntt-2.new in
+    let y2 = k.borrow-ntt-3.new in
+    let t0 = k.in_ok-t0.field-0 in
+    let t1 = k.in_ok-t1.field-0 in
+    let t2 = k.in_ok-t2.field-0 in
+    let ek = k.args.ek.now in
+    let m = k.args.m.now in
+    let lek : length ek ≡ 1184 = sym k.len.ensures.value ∙ k.if-len-ne1184.is in
+    let P0 : Part ek t0 0 = sym k.in_ok-t0.is ∙ k.decode_12_checked-t0.ensures.value refl (omega (lek)) in
+    let P1 : Part ek t1 1 = sym k.in_ok-t1.is ∙ k.decode_12_checked-t1.ensures.value refl (omega (lek)) in
+    let P2 : Part ek t2 2 = sym k.in_ok-t2.is ∙ k.decode_12_checked-t2.ensures.value refl (omega (lek)) in
+    let hr : rho ≡ drop 1152 ek = k.copy_from_slice.ensures.value ∙ k.index.ensures.value ∙ drop-of-between-end 1152 1184 ek lek in
+    let n0 = k.sample_cbd2-y0.ensures.value in
+    let n1 = k.sample_cbd2-y1.ensures.value in
+    let n2 = k.sample_cbd2-y2.ensures.value in
+    let h0 = k.ntt.ensures.value n0.1 in
+    let h1 = k.ntt-2.ensures.value n1.1 in
+    let h2 = k.ntt-3.ensures.value n2.1 in
+    let whole = opened ek m r t0 t1 t2 rho y0 y1 y2 lek P0 P1 P2 hr (h0.0 ∙ ap ntt n0.0) (h1.0 ∙ ap ntt n1.0) (h2.0 ∙ ap ntt n2.0) in
+    let i = k.loop-i.i in
+    let a = k.sample_ntt-a0 in
+    let few : drawn (rho ++ (i ∷ 0 ∷ [])) ≡ None = drawn-few a.result.0 a.result.1 (rho ++ (i ∷ 0 ∷ [])) a.ensures.value.0 a.ensures.value.1 a.range-field-0-length k.if-n0-ne256.is in
+    sym (whole ∙ gone rho r y0 y1 y2 (v_part (dot t0 t1 t2 y0 y1 y2) (noise r 6) m) i k.loop-i-test.is (no-first (drawn (rho ++ (i ∷ 0 ∷ []))) (drawn (rho ++ (i ∷ 1 ∷ []))) (drawn (rho ++ (i ∷ 2 ∷ []))) y0 y1 y2 few))
+
+pub kem-kpke_encrypt-returns-then-n1-ne256 {𝓁} : kem-kpke_encrypt-returns-then-n1-ne256-goal {𝓁}
+kem-kpke_encrypt-returns-then-n1-ne256 k =
+    let r = k.args.r.now in
+    let rho = k.borrow-copy_from_slice.new in
+    let y0 = k.borrow-ntt.new in
+    let y1 = k.borrow-ntt-2.new in
+    let y2 = k.borrow-ntt-3.new in
+    let t0 = k.in_ok-t0.field-0 in
+    let t1 = k.in_ok-t1.field-0 in
+    let t2 = k.in_ok-t2.field-0 in
+    let ek = k.args.ek.now in
+    let m = k.args.m.now in
+    let lek : length ek ≡ 1184 = sym k.len.ensures.value ∙ k.if-len-ne1184.is in
+    let P0 : Part ek t0 0 = sym k.in_ok-t0.is ∙ k.decode_12_checked-t0.ensures.value refl (omega (lek)) in
+    let P1 : Part ek t1 1 = sym k.in_ok-t1.is ∙ k.decode_12_checked-t1.ensures.value refl (omega (lek)) in
+    let P2 : Part ek t2 2 = sym k.in_ok-t2.is ∙ k.decode_12_checked-t2.ensures.value refl (omega (lek)) in
+    let hr : rho ≡ drop 1152 ek = k.copy_from_slice.ensures.value ∙ k.index.ensures.value ∙ drop-of-between-end 1152 1184 ek lek in
+    let n0 = k.sample_cbd2-y0.ensures.value in
+    let n1 = k.sample_cbd2-y1.ensures.value in
+    let n2 = k.sample_cbd2-y2.ensures.value in
+    let h0 = k.ntt.ensures.value n0.1 in
+    let h1 = k.ntt-2.ensures.value n1.1 in
+    let h2 = k.ntt-3.ensures.value n2.1 in
+    let whole = opened ek m r t0 t1 t2 rho y0 y1 y2 lek P0 P1 P2 hr (h0.0 ∙ ap ntt n0.0) (h1.0 ∙ ap ntt n1.0) (h2.0 ∙ ap ntt n2.0) in
+    let i = k.loop-i.i in
+    let a = k.sample_ntt-a1 in
+    let few : drawn (rho ++ (i ∷ 1 ∷ [])) ≡ None = drawn-few a.result.0 a.result.1 (rho ++ (i ∷ 1 ∷ [])) a.ensures.value.0 a.ensures.value.1 a.range-field-0-length k.if-n1-ne256.is in
+    sym (whole ∙ gone rho r y0 y1 y2 (v_part (dot t0 t1 t2 y0 y1 y2) (noise r 6) m) i k.loop-i-test.is (no-second (drawn (rho ++ (i ∷ 0 ∷ []))) (drawn (rho ++ (i ∷ 1 ∷ []))) (drawn (rho ++ (i ∷ 2 ∷ []))) y0 y1 y2 few))
+
+pub kem-kpke_encrypt-returns-then-n2-ne256 {𝓁} : kem-kpke_encrypt-returns-then-n2-ne256-goal {𝓁}
+kem-kpke_encrypt-returns-then-n2-ne256 k =
+    let r = k.args.r.now in
+    let rho = k.borrow-copy_from_slice.new in
+    let y0 = k.borrow-ntt.new in
+    let y1 = k.borrow-ntt-2.new in
+    let y2 = k.borrow-ntt-3.new in
+    let t0 = k.in_ok-t0.field-0 in
+    let t1 = k.in_ok-t1.field-0 in
+    let t2 = k.in_ok-t2.field-0 in
+    let ek = k.args.ek.now in
+    let m = k.args.m.now in
+    let lek : length ek ≡ 1184 = sym k.len.ensures.value ∙ k.if-len-ne1184.is in
+    let P0 : Part ek t0 0 = sym k.in_ok-t0.is ∙ k.decode_12_checked-t0.ensures.value refl (omega (lek)) in
+    let P1 : Part ek t1 1 = sym k.in_ok-t1.is ∙ k.decode_12_checked-t1.ensures.value refl (omega (lek)) in
+    let P2 : Part ek t2 2 = sym k.in_ok-t2.is ∙ k.decode_12_checked-t2.ensures.value refl (omega (lek)) in
+    let hr : rho ≡ drop 1152 ek = k.copy_from_slice.ensures.value ∙ k.index.ensures.value ∙ drop-of-between-end 1152 1184 ek lek in
+    let n0 = k.sample_cbd2-y0.ensures.value in
+    let n1 = k.sample_cbd2-y1.ensures.value in
+    let n2 = k.sample_cbd2-y2.ensures.value in
+    let h0 = k.ntt.ensures.value n0.1 in
+    let h1 = k.ntt-2.ensures.value n1.1 in
+    let h2 = k.ntt-3.ensures.value n2.1 in
+    let whole = opened ek m r t0 t1 t2 rho y0 y1 y2 lek P0 P1 P2 hr (h0.0 ∙ ap ntt n0.0) (h1.0 ∙ ap ntt n1.0) (h2.0 ∙ ap ntt n2.0) in
+    let i = k.loop-i.i in
+    let a = k.sample_ntt-a2 in
+    let few : drawn (rho ++ (i ∷ 2 ∷ [])) ≡ None = drawn-few a.result.0 a.result.1 (rho ++ (i ∷ 2 ∷ [])) a.ensures.value.0 a.ensures.value.1 a.range-field-0-length k.if-n2-ne256.is in
+    sym (whole ∙ gone rho r y0 y1 y2 (v_part (dot t0 t1 t2 y0 y1 y2) (noise r 6) m) i k.loop-i-test.is (no-third (drawn (rho ++ (i ∷ 0 ∷ []))) (drawn (rho ++ (i ∷ 1 ∷ []))) (drawn (rho ++ (i ∷ 2 ∷ []))) y0 y1 y2 few))
+
+pub kem-kpke_encrypt-returns {𝓁} : kem-kpke_encrypt-returns-goal {𝓁}
+kem-kpke_encrypt-returns k =
+    let r = k.args.r.now in
+    let rho = k.borrow-copy_from_slice.new in
+    let y0 = k.borrow-ntt.new in
+    let y1 = k.borrow-ntt-2.new in
+    let y2 = k.borrow-ntt-3.new in
+    let t0 = k.in_ok-t0.field-0 in
+    let t1 = k.in_ok-t1.field-0 in
+    let t2 = k.in_ok-t2.field-0 in
+    let ek = k.args.ek.now in
+    let m = k.args.m.now in
+    let lek : length ek ≡ 1184 = sym k.len.ensures.value ∙ k.if-len-ne1184.is in
+    let P0 : Part ek t0 0 = sym k.in_ok-t0.is ∙ k.decode_12_checked-t0.ensures.value refl (omega (lek)) in
+    let P1 : Part ek t1 1 = sym k.in_ok-t1.is ∙ k.decode_12_checked-t1.ensures.value refl (omega (lek)) in
+    let P2 : Part ek t2 2 = sym k.in_ok-t2.is ∙ k.decode_12_checked-t2.ensures.value refl (omega (lek)) in
+    let hr : rho ≡ drop 1152 ek = k.copy_from_slice.ensures.value ∙ k.index.ensures.value ∙ drop-of-between-end 1152 1184 ek lek in
+    let n0 = k.sample_cbd2-y0.ensures.value in
+    let n1 = k.sample_cbd2-y1.ensures.value in
+    let n2 = k.sample_cbd2-y2.ensures.value in
+    let h0 = k.ntt.ensures.value n0.1 in
+    let h1 = k.ntt-2.ensures.value n1.1 in
+    let h2 = k.ntt-3.ensures.value n2.1 in
+    let whole = opened ek m r t0 t1 t2 rho y0 y1 y2 lek P0 P1 P2 hr (h0.0 ∙ ap ntt n0.0) (h1.0 ∙ ap ntt n1.0) (h2.0 ∙ ap ntt n2.0) in
+    let v = k.loop-i.invariant in
+    let u0 = part ek t0 0 P0 in
+    let u1 = part ek t1 1 P1 in
+    let u2 = part ek t2 2 P2 in
+    let s0 = k.poly_mul_acc-4.ensures.value (under-zeros 256) u0.2 h0.1 in
+    let s1 = k.poly_mul_acc-5.ensures.value s0.1 u1.2 h1.1 in
+    let s2 = k.poly_mul_acc-6.ensures.value s1.1 u2.2 h2.1 in
+    let w : k.borrow-poly_mul_acc-6.new ≡ dot t0 t1 t2 y0 y1 y2 = summed t0 t1 t2 y0 y1 y2 _ _ _ u0.3 k.ranges-returned-y0.y0-length s0.0 s1.0 s2.0 in
+    let g = k.inv_ntt-2.ensures.value s2.1 in
+    let e = k.sample_cbd2-e2.ensures.value in
+    let B = k.borrow-inv_ntt-2.new in
+    let E = k.sample_cbd2-e2.result in
+    let A = k.loop-idx-2.accv in
+    let z = k.loop-idx-2.invariant.1 g.1 e.1 in
+    let d : A ≡ both qadd (both qadd B E) (each (decompress_q 1) (byte_decode 1 m)) =
+      sums-done A B E m k.loop-idx-2.idx k.ranges-loop-idx-2.accv-length k.ranges-returned-accv-4.accv-length k.sample_cbd2-e2.range-length k.ranges.m-length k.loop-idx-2-test.is z.1 in
+    let b : byte_encode 4 (each (compress_q 4) A) ≡ v_part (dot t0 t1 t2 y0 y1 y2) (noise r 6) m =
+      ap (λ x. byte_encode 4 (each (compress_q 4) x)) (d ∙ ap₂ (λ b e. both qadd (both qadd b e) (each (decompress_q 1) (byte_decode 1 m))) (g.0 ∙ ap inv_ntt w) e.0) in
+    let three : rows rho r y0 y1 y2 3 ≡ Some k.loop-i.ct = ap (rows rho r y0 y1 y2) {x = 3} {y = k.loop-i.i} (omega (v.0, k.loop-i-test.is)) ∙ v.2 in
+    ap Some (k.encode_d4.ensures.unnamed-2 z.0 ∙ ap (λ x. k.loop-i.ct ++ x) b)
+      ∙ sym (whole ∙ all-rows rho r y0 y1 y2 (v_part (dot t0 t1 t2 y0 y1 y2) (noise r 6) m) k.loop-i.ct three)
+
+pub kem-kpke_encrypt-loop-i-preserved {𝓁} : kem-kpke_encrypt-loop-i-preserved-goal {𝓁}
+kem-kpke_encrypt-loop-i-preserved k =
+    let r = k.args.r.now in
+    let rho = k.borrow-copy_from_slice.new in
+    let y0 = k.borrow-ntt.new in
+    let y1 = k.borrow-ntt-2.new in
+    let y2 = k.borrow-ntt-3.new in
+    let v = k.loop-i.invariant in
+    let i = k.loop-i.i in
+    let h0 = k.ntt.ensures.value k.sample_cbd2-y0.ensures.value.1 in
+    let h1 = k.ntt-2.ensures.value k.sample_cbd2-y1.ensures.value.1 in
+    let h2 = k.ntt-3.ensures.value k.sample_cbd2-y2.ensures.value.1 in
+    let a0 = k.sample_ntt-a0 in
+    let a1 = k.sample_ntt-a1 in
+    let a2 = k.sample_ntt-a2 in
+    let A0 = a0.result.0 in
+    let A1 = a1.result.0 in
+    let A2 = a2.result.0 in
+    let c : column rho i y0 y1 y2 ≡ Some (dot A0 A1 A2 y0 y1 y2) = drawn-column rho i A0 A1 A2 y0 y1 y2
+      (drawn-all A0 a0.result.1 (rho ++ (i ∷ 0 ∷ [])) a0.ensures.value.0 a0.range-field-0-length k.if-n0-ne256.is)
+      (drawn-all A1 a1.result.1 (rho ++ (i ∷ 1 ∷ [])) a1.ensures.value.0 a1.range-field-0-length k.if-n1-ne256.is)
+      (drawn-all A2 a2.result.1 (rho ++ (i ∷ 2 ∷ [])) a2.ensures.value.0 a2.range-field-0-length k.if-n2-ne256.is) in
+    let s0 = k.poly_mul_acc.ensures.value (under-zeros 256) a0.ensures.value.2 h0.1 in
+    let s1 = k.poly_mul_acc-2.ensures.value s0.1 a1.ensures.value.2 h1.1 in
+    let s2 = k.poly_mul_acc-3.ensures.value s1.1 a2.ensures.value.2 h2.1 in
+    let w : k.borrow-poly_mul_acc-3.new ≡ dot A0 A1 A2 y0 y1 y2 = summed A0 A1 A2 y0 y1 y2 _ _ _ a0.range-field-0-length k.ranges-returned-y0.y0-length s0.0 s1.0 s2.0 in
+    let g = k.inv_ntt.ensures.value s2.1 in
+    let e = k.sample_cbd2-e1.ensures.value in
+    let B = k.borrow-inv_ntt.new in
+    let E = k.sample_cbd2-e1.result in
+    let A = k.loop-idx.acc in
+    let z = k.loop-idx.invariant.1 g.1 e.1 in
+    let d : A ≡ both qadd B E = sum-done A B E k.loop-idx.idx k.ranges-loop-idx.acc-length k.ranges-returned-acc-4.acc-length k.sample_cbd2-e1.range-length k.loop-idx-test.is z.1 in
+    let b : byte_encode 10 (each (compress_q 10) A) ≡ u_bytes (dot A0 A1 A2 y0 y1 y2) (noise r (3 + i)) =
+      ap (λ x. byte_encode 10 (each (compress_q 10) x)) (d ∙ ap₂ (both qadd) (g.0 ∙ ap inv_ntt w) e.0) in
+    let N = byte_encode 10 (each (compress_q 10) A) in
+    let R : row rho r y0 y1 y2 i ≡ Some N = ap (λ o. u_part o (noise r (3 + i))) c ∙ ap Some (sym b) in
+    let i1 : k.i.result ≡ suc i = k.i.is ∙ omega in
+    (omega (i1, k.loop-i-test.is), omega (i1, v.1, k.encode_d10.ensures.value),
+      ap (rows rho r y0 y1 y2) i1 ∙ next-row rho r y0 y1 y2 i k.loop-i.ct N v.2 R ∙ ap Some (sym (k.encode_d10.ensures.unnamed-2 z.0)))
