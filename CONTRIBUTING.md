@@ -50,6 +50,11 @@ and add targeted refusal cases with each new functional claim. See [scope](docs/
 With the same setup, `python3 scripts/prove_sig.py` checks the signature library and its
 nineteen refusal cases. See [scope](docs/proofs.md#production-ecdsa-verification).
 
+## Production ML-KEM
+
+`python3 scripts/prove_mlkem.py` does the same for the ML-KEM library and its twenty-one
+refusal cases. See [scope](docs/proofs.md#production-ml-kem-768-encapsulation).
+
 ## Reproduce CI
 
 The first command below checks the production libraries `core`, `crypto`, `sig` and `x509` with their declared contracts. It also builds and runs the separate `core`, `advanced` and `x509` verification kernels and checks that all 20 mutations leave the intended function unproved. The test binaries use `build --unproved` for runtime checks only. Run them in a disposable environment.

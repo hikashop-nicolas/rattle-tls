@@ -103,6 +103,44 @@ range check, a wrong curve constant and so on). Each must fail in the
 declaration named in the script, not through a missing name or a search limit,
 before the original is checked again.
 
+## Production ML-KEM-768 encapsulation
+
+`mlkem768_encaps` returns exactly `specs.encaps ek.now m.now` for every key slice and
+32-byte `m`: the shared secret and all 1,088 ciphertext bytes, or `None`. It returns
+`None` when the key fails the check of [FIPS 203](https://doi.org/10.6028/NIST.FIPS.203)
+§7.2 (1,184 bytes, every coefficient below 3329) and when sampling runs out of bytes, as
+described below. `x25519mlkem768_server_encaps` has the same statement about the first 32
+bytes of its secret and the first 1,088 of its share. No caller obligation is added.
+
+`crates/mlkem/specs/` states the algorithms on lists of natural numbers, without packing
+tricks or branchless arithmetic:
+
+- `Poly.antt`: the two transforms, the product, compression and byte packing (Algorithms 3 to 6 and 9 to 12)
+- `Encaps.antt`: sampling (7 and 8), K-PKE encryption (14), the key check and encapsulation (17 and 20)
+- `Keccak.antt`: SHA3 and SHAKE, as before
+
+Three things are checked about the specification itself. The kernel computes it on a
+complete NIST ACVP example. The tables of Appendix A are computed from powers of 17. The
+coefficient check is shown equivalent to the decode and encode comparison (7.1) that FIPS 203 prints.
+
+Algorithm 7 reads SHAKE128 until it has 256 coefficients. The code reads 840 bytes, the
+280 rounds of Appendix B. If that isn't enough, with odds of about 2^-261, encapsulation now
+returns `None`. Before, the missing coefficients silently stayed 0.
+
+What this does **not** establish:
+
+- The contracts describe a normal return. The functions stay `#[partial]` because the production Keccak
+  has no termination proof.
+- Key generation and decapsulation keep their earlier contracts. Nothing is proved about their key bytes, or
+  that decapsulation recovers the secret. Key generation doesn't report a short sample.
+- That the transforms make a product of polynomials is FIPS 203's claim, not a theorem here.
+- Nothing is claimed about timing, side channels or the strength of ML-KEM. The code and trust
+  assumptions listed for SHA-256 apply here too.
+
+`python3 scripts/prove_mlkem.py` builds the production proof with the pinned tools, then makes
+twenty-one changes one at a time (a wrong table entry, a transposed matrix, a reused noise
+counter and so on). The rules for a refusal are those of `prove_sig.py`.
+
 ## AnTT verification kernels
 
 The table records the earlier three-target baseline, not a verdict for

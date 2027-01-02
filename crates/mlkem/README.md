@@ -11,6 +11,7 @@ Pure-Rattle FIPS 202 (SHA3 / SHAKE), FIPS 203 (ML-KEM-768), and TLS 1.3 `X25519M
 ## Verification
 
 - Verified with AnTT (`proofs/Lib.antt`) with zero axioms and zero proof holes.
+- `mlkem768_encaps` returns the shared secret and ciphertext bytes that `specs/Encaps.antt` computes, on return. Key generation and decapsulation have weaker contracts. See the [proof scope](https://github.com/danieljohnmorris/rattle-tls/blob/main/docs/proofs.md#production-ml-kem-768-encapsulation).
 - Checked for key-length and malformed-input contracts, standalone module isolation, and negative mutation refusals in CI.
 
 ## License

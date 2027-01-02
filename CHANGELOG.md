@@ -5,6 +5,7 @@ All notable changes to `rattle-tls` are documented in this file.
 ## Unreleased
 
 - Added functional contracts and a proof for ECDSA P-256 verification. `ecdsa_p256_verify_hash` and `ecdsa_p256_verify` are now total and return exactly what the specification says. `scripts/prove_sig.py` has two more refusal cases. See [proof scope](docs/proofs.md#production-ecdsa-verification).
+- Added a functional contract and proof for ML-KEM-768 encapsulation: `mlkem768_encaps` returns the shared secret and every ciphertext byte of its FIPS 203 model, and `x25519mlkem768_server_encaps` the same bytes. `scripts/prove_mlkem.py` has twenty-one refusal cases. Encapsulation now returns `None` in the 2^-261 case where 840 bytes of SHAKE128 hold fewer than 256 coefficients, instead of going on with zeros. See [proof scope](docs/proofs.md#production-ml-kem-768-encapsulation).
 
 ## [0.5.12] - 2027-01-02
 

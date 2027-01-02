@@ -76,6 +76,9 @@ def _is_proof_failure(block: str) -> bool:
         "`rw`: no part of the goal",
     )):
         return True
+    # `grind` gives values for which the hypotheses hold and the goal does not.
+    if diagnostic.endswith("`grind`: the goal does not follow."):
+        return True
     if diagnostic.startswith("expected type `") and "but this has type `" in block:
         return True
     if "`grind` found no proof" in block or "`grind_qf` finds no proof" in block:
@@ -87,12 +90,13 @@ def _is_proof_failure(block: str) -> bool:
     return False
 
 
-def rejected(status: int, output: str, obligation: str, owners: dict[str, list[str]]) -> bool:
+def rejected(status: int, output: str, obligation: str, owners: dict[str, list[str]], crate: str = "sig") -> bool:
     if status != 1:
         return False
+    target = f"//crates/{crate}:rattle_tls_{crate}"
     errors = [line.strip() for line in output.splitlines() if line.lstrip().startswith("ERROR:")]
     if (len(errors) < 2 or errors[-1] != "ERROR: Build did NOT complete successfully"
-            or not all(re.search(rf"Checking the theorem of {TARGET}(\.tests)? failed: \(Exit 1\):", err) for err in errors[:-1])):
+            or not all(re.search(rf"Checking the theorem of {target}(\.tests)? failed: \(Exit 1\):", err) for err in errors[:-1])):
         return False
     blocks = re.split(r"^[ \t]*error: ", output, flags=re.M)[1:]
     counts = [int(m) for m in re.findall(r"^found (\d+) errors?$", output, re.M)]
@@ -107,15 +111,16 @@ def rejected(status: int, output: str, obligation: str, owners: dict[str, list[s
             continue
         if not _is_proof_failure(block):
             return False
-        location = re.search(r"^\s*--> crates/sig/proofs/(\w+\.antt):(\d+):\d+$", block, re.M)
+        location = re.search(rf"^\s*--> crates/{crate}/proofs/(\w+\.antt):(\d+):\d+$", block, re.M)
         if not location or not 1 <= int(location[2]) <= len(owners.get(location[1], [])):
             return False
         hit.add(owners[location[1]][int(location[2]) - 1])
     return obligation in hit
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
+def run(description: str, crate: str, mutations: list[tuple[str, str, str, str, str]]) -> None:
+    """Prove the crate, check that each mutation is refused where it says, and prove the crate again."""
+    parser = argparse.ArgumentParser(description=description)
     parser.add_argument("--rattle", type=Path, default=os.environ.get("RATTLE_DIR", ROOT / ".rattle/rattle"))
     parser.add_argument("--bazel", type=Path, default=os.environ.get("BAZEL", ROOT / "build/downloads/bazel"))
     args = parser.parse_args()
@@ -123,35 +128,40 @@ def main() -> None:
         signal.signal(sig, crypto.terminate)
     rattle, bazel = args.rattle.resolve(), args.bazel.resolve()
     crypto.check_pin(rattle, bazel)
-    with tempfile.TemporaryDirectory(prefix="rattle-sig-") as tmp:
+    target = f"//crates/{crate}:rattle_tls_{crate}"
+    with tempfile.TemporaryDirectory(prefix=f"rattle-{crate}-") as tmp:
         work = Path(tmp) / "workspace"
-        crypto.workspace(work, rattle, ["crypto", "sig"])
-        package = work / "crates/sig"
+        crypto.workspace(work, rattle, ["crypto", crate])
+        package = work / "crates" / crate
         owners = declarations(package)
 
         def positive(label: str) -> None:
-            status, output = crypto.build(work, bazel, 2100, TARGET)
+            status, output = crypto.build(work, bazel, 2100, target)
             print(output, flush=True)
             if status:
                 raise SystemExit(f"{label}: proof build failed ({status})")
-            crypto.require_proof(work, "sig")
+            crypto.require_proof(work, crate)
 
         positive("baseline")
-        for name, rel, old, new, obligation in MUTATIONS:
+        for name, rel, old, new, obligation in mutations:
             path = package / "src" / rel
             source = path.read_text()
             path.write_text(crypto.mutate(source, (name, rel, old, new)))
             start = time.monotonic()
             try:
-                status, output = crypto.build(work, bazel, 300, TARGET)
+                status, output = crypto.build(work, bazel, 300, target)
             finally:
                 path.write_text(source)
-            if not rejected(status, output, obligation, owners):
+            if not rejected(status, output, obligation, owners, crate):
                 print(output, flush=True)
                 raise SystemExit(f"{name}: expected a refusal in {obligation}, got exit {status}")
             print(f"{name}: refused in {obligation} ({time.monotonic() - start:.1f}s)", flush=True)
         positive("restored")
-    print(f"Verified {len(MUTATIONS)} refusals and restored production proof")
+    print(f"Verified {len(mutations)} refusals and restored production proof")
+
+
+def main() -> None:
+    run(__doc__, "sig", MUTATIONS)
 
 
 if __name__ == "__main__":
